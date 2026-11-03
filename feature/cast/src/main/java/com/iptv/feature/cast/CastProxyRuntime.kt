@@ -39,7 +39,7 @@ object CastProxyRuntime {
         server?.takeIf { it.handles(userAgent, referrer) }?.let { return it }
         // Credentials changed (different source) or first start: rebuild.
         stopServer()
-        val host = CastProxyServer.selectLocalAddress(remoteAddress) ?: return null
+        val host = selectLocalAddress(remoteAddress) ?: return null
         val created = CastProxyServer(
             userAgent, referrer, host,
             java.io.File(context.cacheDir, "casthls"),

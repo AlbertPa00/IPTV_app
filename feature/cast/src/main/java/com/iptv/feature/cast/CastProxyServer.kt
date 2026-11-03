@@ -5,12 +5,7 @@ import fi.iki.elonen.NanoHTTPD
 import com.iptv.core.network.StreamProber
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.ByteArrayInputStream
 import java.io.InputStream
-import java.net.DatagramSocket
-import java.net.Inet4Address
-import java.net.InetAddress
-import java.net.NetworkInterface
 import java.util.concurrent.TimeUnit
 
 /**
@@ -97,41 +92,6 @@ class CastProxyServer(
 
     companion object {
         private const val TAG = "CastProxy"
-
-        /**
-         * Picks the local IPv4 that routes to [target] (the Cast device), so the
-         * advertised address is always on a subnet the Chromecast can reach.
-         * Falls back to the first usable interface when no route is known.
-         */
-        fun selectLocalAddress(target: InetAddress?): String? {
-            if (target != null) {
-                val routed = runCatching {
-                    DatagramSocket().use { socket ->
-                        socket.connect(target, 9)
-                        socket.localAddress
-                    }
-                }.getOrNull()
-                if (routed != null && !routed.isAnyLocalAddress && !routed.isLoopbackAddress) {
-                    return routed.hostAddress
-                }
-            }
-            return firstAvailableIpv4()
-        }
-
-        private fun firstAvailableIpv4(): String? {
-            return try {
-                NetworkInterface.getNetworkInterfaces()
-                    .toList()
-                    .filter { it.isUp && !it.isLoopback }
-                    .flatMap { it.inetAddresses.toList() }
-                    .filterIsInstance<Inet4Address>()
-                    .firstOrNull { !it.isLinkLocalAddress }
-                    ?.hostAddress
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to get local IP", e)
-                null
-            }
-        }
     }
 }
 
@@ -190,7 +150,7 @@ private class ProxyServer(
                 routed.startsWith(PD_PREFIX) || routed.startsWith(PA_PREFIX) ->
                     proxyRelative(routed, session)
                 routed.startsWith(PROXY_PREFIX) -> {
-                    val targetUrl = decodeTarget(routed.removePrefix(PROXY_PREFIX))
+                    val targetUrl = decodeUrlToken(routed.removePrefix(PROXY_PREFIX))
                     if (targetUrl == null) {
                         newFixedLengthResponse(Response.Status.BAD_REQUEST, "text/plain", "Bad proxy token")
                     } else {
@@ -216,7 +176,7 @@ private class ProxyServer(
     // -- Synthetic HLS for raw TS live streams ----------------------------
 
     private fun serveHlsPlaylist(token: String): Response {
-        val payload = decodeTarget(token)
+        val payload = decodeUrlToken(token)
             ?: return newFixedLengthResponse(Response.Status.BAD_REQUEST, "text/plain", "Bad token")
         // Token payload is "mode|url"; no mode prefix means the legacy
         // in-memory segmenter.
@@ -271,14 +231,6 @@ private class ProxyServer(
         )
     }
 
-    private fun decodeTarget(token: String): String? = runCatching {
-        val padding = (4 - token.length % 4) % 4
-        String(
-            java.util.Base64.getUrlDecoder().decode(token + "=".repeat(padding)),
-            Charsets.UTF_8,
-        )
-    }.getOrNull()
-
     /**
      * Relative-reference proxy used by rewritten MPDs: `/pd/<token>/<rest>`
      * joins [rest] onto the base directory encoded in token, `/pa/<token>/<rest>`
@@ -292,7 +244,7 @@ private class ProxyServer(
         if (slash < 0) {
             return newFixedLengthResponse(Response.Status.BAD_REQUEST, "text/plain", "Bad relative path")
         }
-        val base = decodeTarget(tail.substring(0, slash))
+        val base = decodeUrlToken(tail.substring(0, slash))
             ?: return newFixedLengthResponse(Response.Status.BAD_REQUEST, "text/plain", "Bad base token")
         val query = session.queryParameterString?.takeIf { it.isNotEmpty() }?.let { "?$it" }.orEmpty()
         return proxyRequest("$base/${tail.substring(slash + 1)}$query", session)
@@ -350,6 +302,7 @@ private class ProxyServer(
                         val rewritten = rewriteHlsManifest(
                             manifestContent,
                             response.request.url.toString(),
+                            "http://$advertisedHost:$listeningPort/$secret",
                         )
                         response.close()
                         newFixedLengthResponse(Response.Status.OK, HLS_CONTENT_TYPE, rewritten)
@@ -441,65 +394,6 @@ private class ProxyServer(
         addHeader("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length")
     }
 
-    /**
-     * Rewrites HLS manifest URLs to route through the local proxy. Handles
-     * absolute, host-relative and relative URIs, plus URI= attributes in
-     * #EXT-X-KEY / #EXT-X-MAP / #EXT-X-MEDIA tags.
-     *
-     * IMPORTANT: the advertised host must be the phone's LAN address — the
-     * manifest is parsed by the Chromecast, so "localhost" would point at
-     * the TV itself and every segment fetch would fail.
-     */
-    private fun rewriteHlsManifest(manifest: String, manifestUrl: String): String {
-        val baseUrl = manifestUrl.substringBeforeLast('/')
-        val host = "http://$advertisedHost:${this.listeningPort}/$secret"
-        val lines = manifest.lines().map { line ->
-            val trimmed = line.trim()
-            when {
-                // The Cast receiver requires BANDWIDTH on variant streams; many
-                // IPTV playlists omit it. A flat value makes every variant look
-                // identical so the receiver picks the first — estimate from
-                // RESOLUTION instead so quality tiers stay distinguishable.
-                trimmed.startsWith("#EXT-X-STREAM-INF:") && !trimmed.contains("BANDWIDTH=") ->
-                    "$trimmed,BANDWIDTH=${CastMediaDecisions.estimateBandwidth(trimmed)}"
-
-                trimmed.isEmpty() || trimmed.startsWith("#") ->
-                    if (trimmed.contains("URI=\"")) rewriteUriAttribute(trimmed, baseUrl, host) else line
-
-                trimmed.startsWith("http://") || trimmed.startsWith("https://") ->
-                    "$host/proxy/${encodeTarget(trimmed)}"
-
-                trimmed.startsWith("/") -> {
-                    val absoluteUrl = baseUrl.substringBefore("://") + "://" +
-                        baseUrl.substringAfter("://").substringBefore('/') + trimmed
-                    "$host/proxy/${encodeTarget(absoluteUrl)}"
-                }
-
-                else -> {
-                    val absoluteUrl = "$baseUrl/$trimmed"
-                    "$host/proxy/${encodeTarget(absoluteUrl)}"
-                }
-            }
-        }
-        return lines.joinToString("\n")
-    }
-
-    private fun rewriteUriAttribute(line: String, baseUrl: String, host: String): String {
-        val regex = Regex("URI=\"([^\"]+)\"")
-        return regex.replace(line) { match ->
-            val uri = match.groupValues[1]
-            val absoluteUri = when {
-                uri.startsWith("http://") || uri.startsWith("https://") -> uri
-                uri.startsWith("/") -> baseUrl.substringBefore("://") + "://" +
-                    baseUrl.substringAfter("://").substringBefore('/') + uri
-                else -> "$baseUrl/$uri"
-            }
-            "URI=\"$host/proxy/${encodeTarget(absoluteUri)}\""
-        }
-    }
-
-    private fun encodeTarget(url: String): String = encodeUrlToken(url)
-
     private fun guessContentType(url: String): String {
         val path = url.substringBefore('?').substringBefore('#').lowercase()
         return when {
@@ -524,62 +418,4 @@ private class ProxyServer(
     }
 }
 
-private const val PD_PREFIX = "/pd/"
-private const val PA_PREFIX = "/pa/"
 
-/**
- * Rewrites an MPD so the receiver resolves segment URLs through the proxy.
- *
- * An MPD-level `<BaseURL>` pointing at `/pd/<dirToken>/` is injected right
- * after the `<MPD …>` opening tag: relative references (`media="seg.m4s"`,
- * `$Number$`/`$Representation$` templates included — the receiver expands
- * them after base resolution) resolve to the proxy and are joined back onto
- * the upstream directory by the /pd/ route.
- *
- * URL-bearing attributes are also rewritten where the BaseURL can't reach:
- * path-absolute refs (`media="/v/s.m4s"`) become `/pa/<originToken>/v/s.m4s`
- * so they still hit the proxy; absolute URLs under the same directory are
- * shortened to relative (this is what keeps templated absolute attrs
- * working through the proxy); same-origin absolutes go through /pa/.
- * Foreign-origin URLs stay as-is — the receiver fetches them directly.
- */
-internal fun rewriteMpdManifest(
-    manifest: String,
-    manifestUrl: String,
-    proxyBase: String,
-): String {
-    val dirBase = manifestUrl.substringBeforeLast('/')
-    val origin = manifestUrl.substringBefore("://") + "://" +
-        manifestUrl.substringAfter("://").substringBefore('/')
-    val dirToken = encodeUrlToken(dirBase)
-    val originToken = encodeUrlToken(origin)
-    // Path-absolute refs resolve against the document-base host root, so the
-    // emitted value must carry the secret prefix itself to reach /pa/.
-    val absPrefix = "/" + proxyBase.substringAfter("://").substringAfter('/') + PA_PREFIX + originToken
-
-    fun proxyAttr(value: String): String = when {
-        value.startsWith("$dirBase/") -> value.substring(dirBase.length + 1)
-        value.startsWith("http://") || value.startsWith("https://") ->
-            if (value.startsWith("$origin/")) {
-                "$absPrefix${value.substring(origin.length)}"
-            } else {
-                value
-            }
-        value.startsWith("/") -> "$absPrefix$value"
-        else -> value
-    }
-
-    val rewritten = MPD_URL_ATTR.replace(manifest) { match ->
-        "${match.groupValues[1]}=${match.groupValues[2]}${proxyAttr(match.groupValues[3])}${match.groupValues[2]}"
-    }
-    return MPD_OPEN_TAG.replace(rewritten) {
-        "${it.value}<BaseURL>$proxyBase$PD_PREFIX$dirToken/</BaseURL>"
-    }
-}
-
-private fun encodeUrlToken(url: String): String =
-    java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(url.toByteArray(Charsets.UTF_8))
-
-private val MPD_OPEN_TAG = Regex("""<MPD(\s[^>]*)?>""")
-private val MPD_URL_ATTR =
-    Regex("""\b(media|initialization|index|sourceURL)\s*=\s*(["'])([^"']*?)\2""")
