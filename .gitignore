@@ -80,3 +80,9 @@ Thumbs.db
 /s*.png
 /*_shot.png
 /*_small.png
+
+# Artefactos de pruebas en dispositivo (screenshots, volcados, scripts).
+/.tvtest/
+
+# Fichero fantasma de un `> nul` lanzado desde Git Bash.
+/nul

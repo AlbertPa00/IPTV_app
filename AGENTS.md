@@ -7,6 +7,8 @@ La aplicación usa Vertical Slice Architecture como monolito modular.
 - `:app`: composition root, navegación y ensamblado del APK.
 - `:feature:source`: alta M3U/Xtream y gestión de fuentes.
 - `:feature:catalog`: categorías, búsqueda, Paging y favoritos.
+- `:feature:series`: ficha de serie, episodios y `player_api` de series.
+- `:feature:epg`: parser XMLTV, repositorio de programas y guía.
 - `:feature:player`: reproducción Media3 y UI del reproductor. Implementa el
   contrato `PlaybackSession` (`:core:common`, singleton de proceso: player,
   zapping, reconexión y zapping Cast sobreviven a las pantallas; el
@@ -17,6 +19,8 @@ La aplicación usa Vertical Slice Architecture como monolito modular.
   `CastPlayerRuntime` (ámbito de proceso): `CastPlayer.release()` cierra la
   sesión de Chromecast (`endCurrentSession`), así que nunca debe liberarse al
   salir de la pantalla del reproductor.
+- `:feature:tvlink`: vinculación móvil ↔ TV en LAN (socket NDJSON propio,
+  NSD, PIN, mando, catálogo remoto, handoff, servicio foreground).
 - `:core:*`: infraestructura compartida sin lógica de negocio.
 
 Un feature no debe depender de otro feature. Los slices nuevos se integran desde `:app`.
