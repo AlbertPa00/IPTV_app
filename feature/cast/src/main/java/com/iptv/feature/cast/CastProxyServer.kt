@@ -317,9 +317,7 @@ private class ProxyServer(
         session.headers["range"]?.let { builder.header("Range", it) }
 
         val response = http.newCall(builder.build()).execute()
-        val body = response.body ?: return newFixedLengthResponse(
-            Response.Status.INTERNAL_ERROR, "text/plain", "Empty response from server",
-        )
+        val body = response.body
 
         val upstreamType = response.header("Content-Type")
         val contentType = upstreamType ?: guessContentType(targetUrl)

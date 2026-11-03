@@ -35,20 +35,20 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LinkOff
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SendToMobile
+import androidx.compose.material.icons.automirrored.filled.SendToMobile
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tv
-import androidx.compose.material.icons.filled.VolumeDown
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.VolumeDown
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -219,7 +219,7 @@ fun TvLinkScreen(
                                     .padding(vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Icons.Filled.SendToMobile, contentDescription = null)
+                                Icon(Icons.AutoMirrored.Filled.SendToMobile, contentDescription = null)
                                 Spacer(Modifier.size(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(
@@ -566,10 +566,10 @@ private fun RemotePanel(
             ) {
                 val btn = Modifier.tvFocusAffordance(shape = CircleShape)
                 IconButton(onClick = { remote.volumeBy(-1) }, modifier = btn) {
-                    Icon(Icons.Filled.VolumeDown, contentDescription = null)
+                    Icon(Icons.AutoMirrored.Filled.VolumeDown, contentDescription = null)
                 }
                 IconButton(onClick = { remote.volumeBy(+1) }, modifier = btn) {
-                    Icon(Icons.Filled.VolumeUp, contentDescription = null)
+                    Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null)
                 }
                 IconButton(onClick = { remote.zapToPrevious() }, modifier = btn) {
                     Icon(Icons.Filled.History, contentDescription = null)
@@ -585,7 +585,7 @@ private fun RemotePanel(
                     enabled = hasLocalContent,
                     modifier = btn,
                 ) {
-                    Icon(Icons.Filled.SendToMobile, contentDescription = null)
+                    Icon(Icons.AutoMirrored.Filled.SendToMobile, contentDescription = null)
                 }
                 IconButton(onClick = onDisconnect, modifier = btn) {
                     Icon(
@@ -605,7 +605,7 @@ private fun RemotePanel(
                         .tvFocusAffordance(),
                 ) {
                     Icon(
-                        Icons.Filled.List,
+                        Icons.AutoMirrored.Filled.List,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )

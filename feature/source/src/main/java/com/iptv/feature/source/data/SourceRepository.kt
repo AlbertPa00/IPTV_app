@@ -74,7 +74,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class SourceRepository @Inject constructor(
-    @ApplicationContext private val appContext: Context,
+    @param:ApplicationContext private val appContext: Context,
     private val database: AppDatabase,
     private val sourceDao: SourceDao,
     private val categoryDao: CategoryDao,
@@ -114,10 +114,7 @@ class SourceRepository @Inject constructor(
                     emit(SourceSyncPhase.Failed(error))
                     return@flow
                 }
-                val body = response.body ?: run {
-                    emit(SourceSyncPhase.Failed(SourceError.EmptyPlaylist))
-                    return@flow
-                }
+                val body = response.body
                 val existingSource = sourceDao.findByUrl(url)
                 val sourceId = existingSource?.id ?: ensureM3uSource(url, displayName)
                 if (existingSource == null) createdSourceId = sourceId

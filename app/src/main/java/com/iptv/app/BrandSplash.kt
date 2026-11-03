@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -121,7 +122,7 @@ private fun SplashMarkReveal() {
         Spacer(Modifier.height(20.dp))
         Box(
             Modifier
-                .offset(y = wordShift.value.dp)
+                .offset { IntOffset(0, wordShift.value.dp.roundToPx()) }
                 .alpha(wordAlpha.value),
         ) {
             Wordmark()
@@ -165,7 +166,7 @@ private fun SplashWordmark() {
         Spacer(Modifier.height(14.dp))
         Box(
             Modifier
-                .offset(y = wordShift.value.dp)
+                .offset { IntOffset(0, wordShift.value.dp.roundToPx()) }
                 .alpha(wordAlpha.value),
         ) {
             Wordmark()

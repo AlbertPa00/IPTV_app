@@ -62,7 +62,7 @@ class XtreamClient @Inject constructor(
             .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw XtreamApiException("HTTP ${response.code}", response.code)
-            response.body?.string()?.takeIf { it.isNotBlank() }
+            response.body.string().takeIf { it.isNotBlank() }
                 ?: throw XtreamApiException("Respuesta vacía")
         }
     }
@@ -143,7 +143,7 @@ class XtreamClient @Inject constructor(
                 .header("User-Agent", DEFAULT_USER_AGENT)
                 .build()
             client.newCall(request).execute().use { response ->
-                val body = response.body ?: throw IOException("Respuesta vacía")
+                val body = response.body
                 if (!response.isSuccessful) throw HttpCodeException(response.code)
                 json.decodeFromStream(deserializer, body.byteStream())
             }
@@ -167,7 +167,7 @@ class XtreamClient @Inject constructor(
             .header("User-Agent", DEFAULT_USER_AGENT)
             .build()
         client.newCall(request).execute().use { response ->
-            val body = response.body ?: throw IOException("Respuesta vacía")
+            val body = response.body
             if (!response.isSuccessful) throw HttpCodeException(response.code)
             val batch = ArrayList<T>(CATALOG_BATCH_SIZE)
             for (item in json.decodeToSequence(body.byteStream(), elementSerializer, DecodeSequenceMode.ARRAY_WRAPPED)) {

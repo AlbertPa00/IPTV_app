@@ -38,7 +38,7 @@ class LiveTsHlsSession(
         .followRedirects(true)
         .build()
 
-    private val lock = Object()
+    private val lock = Any()
     private val segments = LinkedHashMap<Long, Segment>()
 
     @Volatile var firstSeq = 0L; private set
@@ -101,12 +101,12 @@ class LiveTsHlsSession(
             val call = client.newCall(request)
             upstreamCall = call
             call.execute().use { response ->
-                if (!response.isSuccessful || response.body == null) {
+                if (!response.isSuccessful) {
                     failure = "HTTP ${response.code}"
                     return
                 }
                 Log.d(TAG, "Upstream connected: $targetUrl (${response.header("Content-Type")})")
-                segmentLoop(response.body!!.byteStream())
+                segmentLoop(response.body.byteStream())
             }
         } catch (e: Exception) {
             if (!finished) failure = e.message ?: e.javaClass.simpleName

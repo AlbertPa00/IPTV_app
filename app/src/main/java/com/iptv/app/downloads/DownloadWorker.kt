@@ -96,10 +96,7 @@ class DownloadWorker @AssistedInject constructor(
                 markFailed(download, "HTTP ${response.code}")
                 return@withContext Result.failure()
             }
-            val body = response.body ?: run {
-                markFailed(download, "Respuesta vacía")
-                return@withContext Result.failure()
-            }
+            val body = response.body
             val resumed = response.code == HTTP_PARTIAL && resumeAt > 0
             val chunk = body.contentLength().takeIf { it > 0 } ?: 0L
             val total = if (resumed) resumeAt + chunk else chunk

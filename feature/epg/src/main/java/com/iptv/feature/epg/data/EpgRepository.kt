@@ -97,7 +97,7 @@ class EpgRepository @Inject constructor(
                 .build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-                val body = response.body ?: throw IOException("Empty response")
+                val body = response.body
                 val gzip = EpgCompression.isGzip(url, response.header("Content-Encoding"))
                 val stream = if (gzip) GZIPInputStream(body.byteStream()) else body.byteStream()
                 stream.use { imported ->

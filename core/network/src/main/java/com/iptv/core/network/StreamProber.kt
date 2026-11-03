@@ -99,7 +99,7 @@ object StreamProber {
                 Log.w(TAG, "Probe HTTP ${response.code} for ${redactUrl(url)}")
                 return@use ProbeResult(Kind.UNKNOWN)
             }
-            val stream = response.body!!.byteStream()
+            val stream = response.body.byteStream()
             val head = ByteArray(SNIFF_BYTES)
             val n = readUpTo(stream, head)
             var sniffed = sniffPayload(head, n)
