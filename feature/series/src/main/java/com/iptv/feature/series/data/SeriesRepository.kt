@@ -2,7 +2,8 @@ package com.iptv.feature.series.data
 
 import com.iptv.core.common.dispatchers.AppDispatchers
 import com.iptv.core.common.text.TextNormalizer
-import com.iptv.core.network.DEFAULT_USER_AGENT
+import com.iptv.core.common.xtream.XtreamApi
+import com.iptv.core.common.xtream.XtreamApiException
 import com.iptv.core.storage.dao.ChannelDao
 import com.iptv.core.storage.dao.SourceDao
 import com.iptv.core.storage.entity.ChannelEntity
@@ -11,9 +12,6 @@ import com.iptv.core.storage.entity.SourceTypes
 import com.iptv.core.storage.security.CredentialCrypto
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -23,7 +21,7 @@ class SeriesRepository @Inject constructor(
     private val channelDao: ChannelDao,
     private val sourceDao: SourceDao,
     private val credentialCrypto: CredentialCrypto,
-    private val client: OkHttpClient,
+    private val xtreamApi: XtreamApi,
     json: Json,
     private val dispatchers: AppDispatchers,
 ) {
@@ -38,26 +36,25 @@ class SeriesRepository @Inject constructor(
             ?: throw SeriesLoadException("Usuario no disponible")
         val password = source.passwordEnc?.let(credentialCrypto::decrypt)
             ?: throw SeriesLoadException("No se pudieron leer las credenciales")
-        val baseUrl = source.url?.toHttpUrlOrNull()
+        val baseUrl = source.url?.takeIf { "://" in it }
             ?: throw SeriesLoadException("Servidor no válido")
         val externalId = series.externalId.removePrefix("series:").takeIf { it.isNotBlank() }
             ?: throw SeriesLoadException("Identificador de serie no válido")
-        val apiUrl = baseUrl.newBuilder()
-            .addPathSegment("player_api.php")
-            .addQueryParameter("username", username)
-            .addQueryParameter("password", password)
-            .addQueryParameter("action", "get_series_info")
-            .addQueryParameter("series_id", externalId)
-            .build()
-        val request = Request.Builder().url(apiUrl)
-            .header("User-Agent", source.userAgent ?: DEFAULT_USER_AGENT)
-            .build()
         val payload = try {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw SeriesLoadException("Error del proveedor (${response.code})")
-                response.body?.string()?.takeIf { it.isNotBlank() }
-                    ?: throw SeriesLoadException("El proveedor devolvió una respuesta vacía")
-            }
+            xtreamApi.callPanel(
+                baseUrl = baseUrl,
+                username = username,
+                password = password,
+                action = "get_series_info",
+                params = mapOf("series_id" to externalId),
+                userAgent = source.userAgent,
+            )
+        } catch (error: XtreamApiException) {
+            throw SeriesLoadException(
+                error.httpCode?.let { "Error del proveedor ($it)" }
+                    ?: "El proveedor devolvió una respuesta vacía",
+                error,
+            )
         } catch (error: IOException) {
             throw SeriesLoadException("No se pudo conectar con el proveedor", error)
         }
@@ -149,7 +146,14 @@ class SeriesRepository @Inject constructor(
                 externalId = externalId,
                 name = episode.title,
                 nameNorm = TextNormalizer.searchKey(episode.title),
-                streamUrl = EpisodeUrlBuilder.build(baseUrl, username, password, episode.id, episode.extension),
+                streamUrl = xtreamApi.streamUrl(
+                    baseUrl = baseUrl,
+                    username = username,
+                    password = password,
+                    kind = "series",
+                    id = episode.id,
+                    extension = episode.extension,
+                ),
                 logoUrl = episode.imageUrl ?: series.logoUrl,
                 kind = Kinds.VOD,
                 containerExt = episode.extension,

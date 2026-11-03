@@ -1,6 +1,8 @@
 package com.iptv.feature.source.data.xtream
 
 import com.iptv.core.common.dispatchers.AppDispatchers
+import com.iptv.core.common.xtream.XtreamApi
+import com.iptv.core.common.xtream.XtreamApiException
 import com.iptv.core.network.DEFAULT_USER_AGENT
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.DeserializationStrategy
@@ -11,6 +13,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.decodeToSequence
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
@@ -28,7 +31,50 @@ class XtreamClient @Inject constructor(
     private val client: OkHttpClient,
     private val json: Json,
     private val dispatchers: AppDispatchers,
-) {
+) : XtreamApi {
+
+    /**
+     * Llamada genérica a `player_api.php` para consumidores que sólo
+     * necesitan el cuerpo en crudo (info de VOD/series). Los catálogos de
+     * sincronización siguen usando los métodos tipados de abajo, que parsean
+     * en streaming.
+     */
+    override suspend fun callPanel(
+        baseUrl: String,
+        username: String,
+        password: String,
+        action: String,
+        params: Map<String, String>,
+        userAgent: String?,
+    ): String = withContext(dispatchers.io) {
+        val base = baseUrl.toHttpUrlOrNull()
+            ?: throw XtreamApiException("Servidor Xtream no válido")
+        val url = base.newBuilder()
+            .addPathSegment("player_api.php")
+            .addQueryParameter("username", username)
+            .addQueryParameter("password", password)
+            .addQueryParameter("action", action)
+            .apply { params.forEach { (key, value) -> addQueryParameter(key, value) } }
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", userAgent ?: DEFAULT_USER_AGENT)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw XtreamApiException("HTTP ${response.code}", response.code)
+            response.body?.string()?.takeIf { it.isNotBlank() }
+                ?: throw XtreamApiException("Respuesta vacía")
+        }
+    }
+
+    override fun streamUrl(
+        baseUrl: String,
+        username: String,
+        password: String,
+        kind: String,
+        id: String,
+        extension: String?,
+    ): String = XtreamStreamUrlBuilder.stream(baseUrl, kind, username, password, id, extension)
 
     suspend fun authenticate(scheme: String, host: String, port: Int, username: String, password: String): PlayerApiResponse =
         execute(apiUrl(scheme, host, port, username, password), PlayerApiResponse.serializer())

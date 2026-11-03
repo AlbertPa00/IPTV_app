@@ -23,7 +23,6 @@ kotlin {
 dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:designsystem"))
-    implementation(project(":core:network"))
     implementation(project(":core:storage"))
 
     implementation(platform(libs.compose.bom))
@@ -36,7 +35,6 @@ dependencies {
 
     implementation(libs.paging.compose)
     implementation(libs.reorderable)
-    implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
 
     implementation(libs.hilt.android)
