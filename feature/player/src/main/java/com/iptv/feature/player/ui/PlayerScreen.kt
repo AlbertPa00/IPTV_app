@@ -1394,7 +1394,6 @@ private const val GESTURE_HUD_MS = 900L
 private const val SEEK_HUD_MS = 700L
 
 private fun Activity.enterPip() {
-    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return
     runCatching {
         enterPictureInPictureMode(
             android.app.PictureInPictureParams.Builder()

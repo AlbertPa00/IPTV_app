@@ -3,7 +3,7 @@ package com.iptv.core.common.download
 /**
  * Contrato para lanzar/cancelar descargas desde cualquier feature sin que
  * un slice dependa de otro. La implementación (WorkManager + OkHttp) vive
- * en :feature:downloads y se vincula por DI.
+ * en :app (paquete `com.iptv.app.downloads`) y se vincula por DI.
  */
 interface DownloadController {
 

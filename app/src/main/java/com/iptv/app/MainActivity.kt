@@ -44,7 +44,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun enterPip() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         runCatching {
             val params = PictureInPictureParams.Builder()
                 .setAspectRatio(Rational(16, 9))

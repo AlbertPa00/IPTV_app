@@ -157,20 +157,8 @@ interface ChannelDao {
     @Query("SELECT * FROM channels WHERE sourceId = :sourceId AND kind = :kind AND categoryId = :categoryId AND externalId NOT LIKE 'episode:%' AND $UNLOCKED_ONLY ORDER BY $CUSTOM_OR_PROVIDER_ORDER LIMIT :limit")
     fun observeTopInCategory(sourceId: Long, kind: String, categoryId: Long, limit: Int): Flow<List<ChannelEntity>>
 
-    @Query("SELECT * FROM channels WHERE sourceId = :sourceId AND kind = :kind AND externalId NOT LIKE 'episode:%' AND nameNorm LIKE '%' || :query || '%' ESCAPE '\\' AND $UNLOCKED_ONLY ORDER BY sortOrder, name LIMIT :limit")
-    fun searchTop(sourceId: Long, kind: String, query: String, limit: Int): Flow<List<ChannelEntity>>
-
     @Query("UPDATE channels SET isFavorite = :favorite WHERE id = :id")
     suspend fun setFavorite(id: Long, favorite: Boolean)
-
-    @Query("UPDATE channels SET language = (SELECT language FROM categories WHERE categories.id = channels.categoryId) WHERE categoryId IS NOT NULL AND language = ''")
-    suspend fun propagateLanguageFromCategories(): Int
-
-    @Query("SELECT EXISTS(SELECT 1 FROM channels WHERE language = '' LIMIT 1)")
-    suspend fun hasWithoutLanguage(): Boolean
-
-    @Query("SELECT id, name FROM channels WHERE language = ''")
-    suspend fun withoutLanguage(): List<ChannelIdName>
 
     /** Proyección (id, name, categoryId) de TODOS los canales: re-etiquetado. */
     @Query("SELECT id, name, categoryId FROM channels")
@@ -184,9 +172,6 @@ interface ChannelDao {
 
     @Query("DELETE FROM channels WHERE sourceId = :sourceId")
     suspend fun deleteBySource(sourceId: Long)
-
-    @Query("DELETE FROM channels WHERE sourceId = :sourceId AND kind NOT IN (:keptKinds)")
-    suspend fun deleteBySourceExceptKinds(sourceId: Long, keptKinds: Collection<String>)
 
     @Query("SELECT COUNT(*) FROM channels WHERE sourceId = :sourceId")
     fun observeCountBySource(sourceId: Long): Flow<Int>

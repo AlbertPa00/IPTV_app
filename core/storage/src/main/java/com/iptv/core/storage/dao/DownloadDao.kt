@@ -72,8 +72,4 @@ interface DownloadDao {
 
     @Query("DELETE FROM downloads WHERE sourceId = :sourceId")
     suspend fun deleteBySource(sourceId: Long)
-
-    /** Ids de canales con descarga registrada: el merge los preserva al resincronizar. */
-    @Query("SELECT channelId FROM downloads")
-    suspend fun downloadedChannelIds(): List<Long>
 }

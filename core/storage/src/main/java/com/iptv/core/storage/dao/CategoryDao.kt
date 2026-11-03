@@ -47,25 +47,11 @@ interface CategoryDao {
     @androidx.room.Update
     suspend fun updateAll(categories: List<CategoryEntity>)
 
-    /** externalIds de las categorías bloqueadas: se preservan al resincronizar. */
-    @Query("SELECT externalId FROM categories WHERE sourceId = :sourceId AND isLocked = 1")
-    suspend fun lockedExternalIds(sourceId: Long): List<String>
-
-    /** externalIds de las categorías ocultas: se preservan al resincronizar. */
-    @Query("SELECT externalId FROM categories WHERE sourceId = :sourceId AND hidden = 1")
-    suspend fun hiddenExternalIds(sourceId: Long): List<String>
-
     @Query("UPDATE categories SET isLocked = 0 WHERE sourceId = :sourceId")
     suspend fun unlockAll(sourceId: Long)
 
     @Query("DELETE FROM categories WHERE sourceId = :sourceId")
     suspend fun deleteBySource(sourceId: Long)
-
-    @Query("DELETE FROM categories WHERE sourceId = :sourceId AND kind NOT IN (:keptKinds)")
-    suspend fun deleteBySourceExceptKinds(sourceId: Long, keptKinds: Collection<String>)
-
-    @Query("SELECT * FROM categories WHERE language = ''")
-    suspend fun withoutLanguage(): List<CategoryEntity>
 
     /** Proyección ligera de todas las categorías (re-etiquetado de idioma). */
     @Query("SELECT id, name FROM categories")

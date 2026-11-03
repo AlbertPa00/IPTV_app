@@ -16,6 +16,11 @@ class PipController @Inject constructor() {
 
     /** El reproductor lo activa mientras haya reproducción en curso. */
     var autoEnterOnUserLeave: Boolean = false
+        private set
+
+    fun setAutoEnterOnUserLeave(enabled: Boolean) {
+        autoEnterOnUserLeave = enabled
+    }
 
     private val _isInPipMode = MutableStateFlow(false)
     val isInPipMode: StateFlow<Boolean> = _isInPipMode.asStateFlow()

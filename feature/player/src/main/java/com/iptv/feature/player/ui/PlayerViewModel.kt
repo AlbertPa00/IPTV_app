@@ -225,7 +225,7 @@ class PlayerViewModel @Inject constructor(
 
     /** Activa/desactiva la entrada automática a PiP al salir con Home. */
     fun setPipAutoEnter(enabled: Boolean) {
-        pipController.autoEnterOnUserLeave = enabled
+        pipController.setAutoEnterOnUserLeave(enabled)
     }
 
     /** Marca/desmarca el canal actual como favorito. */
@@ -372,7 +372,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        pipController.autoEnterOnUserLeave = false
+        pipController.setAutoEnterOnUserLeave(false)
         // La sesión es de proceso pero hoy el ViewModel es su único
         // consumidor: morir equivale a liberar (ciclo anterior intacto).
         playbackSession.release()
