@@ -15,9 +15,15 @@ if (hasGoogleServices) {
     apply(plugin = libs.plugins.firebase.crashlytics.get().pluginId)
 }
 
-val signingPropsFile = rootProject.file("keystore.properties")
+// La clave de subida vive fuera del repo: ~/.iptv-keys/ (o keystore.properties
+// en la raíz, heredado, también ignorado por git). Sin el fichero la release
+// se compila sin firmar: sirve para smoke tests en CI.
+val signingPropsFile = sequenceOf(
+    rootProject.file("keystore.properties"),
+    File(System.getProperty("user.home"), ".iptv-keys/keystore.properties"),
+).firstOrNull { it.exists() }
 val signingProps = Properties().apply {
-    if (signingPropsFile.exists()) signingPropsFile.inputStream().use { load(it) }
+    if (signingPropsFile != null) signingPropsFile.inputStream().use { load(it) }
 }
 
 android {
@@ -35,9 +41,6 @@ android {
     }
 
     signingConfigs {
-        // La clave de subida vive fuera del repo (keystore.properties +
-        // el fichero de claves, ambos en .gitignore). Sin el fichero la
-        // release se compila sin firmar: sirve para smoke tests en CI.
         if (signingProps.isEmpty.not()) {
             create("release") {
                 storeFile = rootProject.file(signingProps.getProperty("storeFile"))
@@ -102,10 +105,9 @@ dependencies {
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.navigation.compose)
-    implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.androidx.hilt.navigation.compose)
+    implementation(libs.androidx.hilt.lifecycle.viewmodel.compose)
 
     implementation(libs.androidx.work)
     implementation(libs.androidx.hilt.work)

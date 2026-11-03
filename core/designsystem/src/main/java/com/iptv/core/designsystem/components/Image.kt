@@ -7,7 +7,6 @@ import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import coil3.compose.AsyncImage
-import coil3.compose.AsyncImagePainter
 import coil3.decode.BitmapFactoryDecoder
 import coil3.request.ImageRequest
 import coil3.request.crossfade
@@ -19,7 +18,9 @@ import com.iptv.core.designsystem.tv.LocalIsTv
  * logos aparecían de golpe o dejaban huecos vacíos.
  *
  * [onError] permite al llamador sustituir el marcador por un fallback con
- * más significado (p. ej. el icono de play en los logos de canal).
+ * más significado (p. ej. el icono de play en los logos de canal). Es una
+ * lambda vacía a propósito: exponer el `Error` de Coil obligaría a todos
+ * los consumidores a declarar coil-compose sólo para tipar el callback.
  *
  * [fadeIn] desactiva el fundido de entrada: en parrillas densas cada póster
  * que entra durante un fling lanzaba una transición alfa simultánea — jank
@@ -37,7 +38,7 @@ fun IptvAsyncImage(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Fit,
-    onError: ((AsyncImagePainter.State.Error) -> Unit)? = null,
+    onError: (() -> Unit)? = null,
     fadeIn: Boolean = true,
     animated: Boolean = false,
 ) {
@@ -56,7 +57,7 @@ fun IptvAsyncImage(
         placeholder = placeholder,
         error = placeholder,
         fallback = placeholder,
-        onError = onError,
+        onError = onError?.let { cb -> { cb() } },
         modifier = modifier,
     )
 }
