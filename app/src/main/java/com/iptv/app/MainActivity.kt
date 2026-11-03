@@ -2,6 +2,7 @@ package com.iptv.app
 
 import android.app.PictureInPictureParams
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
@@ -47,6 +48,7 @@ class MainActivity : ComponentActivity() {
         runCatching {
             val params = PictureInPictureParams.Builder()
                 .setAspectRatio(Rational(16, 9))
+                .setSourceRectHint(pipSourceRect())
             // Android 12+: la transición a PiP al salir es fluida y no depende
             // del callback onUserLeaveHint (navigation gestures lo omiten).
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -54,6 +56,14 @@ class MainActivity : ComponentActivity() {
             }
             enterPictureInPictureMode(params.build())
         }
+    }
+
+    /** El vídeo del reproductor ocupa toda la ventana; el hint guía la
+     *  animación de transición a PiP. */
+    private fun pipSourceRect(): Rect {
+        val rect = Rect()
+        window.decorView.getWindowVisibleDisplayFrame(rect)
+        return rect
     }
 
     /** Con una sesión Cast activa, las teclas de volumen controlan la TV. */

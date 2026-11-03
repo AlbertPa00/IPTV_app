@@ -8,6 +8,7 @@ import android.content.res.Configuration
 import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
+import android.graphics.Rect
 import android.util.Rational
 import android.view.ViewConfiguration
 import android.view.WindowManager
@@ -295,6 +296,7 @@ fun PlayerScreen(
                 activity?.setPictureInPictureParams(
                     PictureInPictureParams.Builder()
                         .setAspectRatio(Rational(16, 9))
+                        .setSourceRectHint(activity.pipSourceRect())
                         .setAutoEnterEnabled(enabled)
                         .build(),
                 )
@@ -1097,9 +1099,18 @@ private fun Activity.enterPip() {
         enterPictureInPictureMode(
             android.app.PictureInPictureParams.Builder()
                 .setAspectRatio(android.util.Rational(16, 9))
+                .setSourceRectHint(pipSourceRect())
                 .build(),
         )
     }
+}
+
+/** El vídeo ocupa toda la ventana del reproductor; el hint guía la
+ *  animación de transición a PiP. */
+private fun Activity?.pipSourceRect(): Rect {
+    val rect = Rect()
+    this?.window?.decorView?.getWindowVisibleDisplayFrame(rect)
+    return rect
 }
 
 private fun android.content.Context.findActivity(): Activity? {
