@@ -20,8 +20,10 @@ kotlin {
 
 dependencies {
     api(libs.kotlinx.coroutines.android)
-    // Contratos tipo DownloadController/CastController exponen tipos media3.
-    api(libs.media3.common)
+    // Contratos tipo CastController/PlaybackSession exponen tipos media3 en
+    // su firma, pero sólo player/cast/tvlink los consumen: `implementation`
+    // evita que storage/source/catalog… arrastren la librería de vídeo.
+    implementation(libs.media3.common)
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)

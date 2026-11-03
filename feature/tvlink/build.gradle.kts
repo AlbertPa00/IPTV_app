@@ -25,6 +25,8 @@ dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:storage"))
+    // PlaybackSession.player es media3 (ya no viene transitiva de core:common).
+    implementation(libs.media3.common)
 
     implementation(libs.androidx.core.ktx)
 
