@@ -26,10 +26,11 @@ principales, búsqueda instantánea y Cast integrado en el reproductor.
 | **Luis, 30** – tiene un `.m3u` de su proveedor | Cargar el archivo y organizar favoritos | Importar desde fichero/URL, favoritos y orden |
 | **Ana, 35** – ve en el salón | Mandar al televisor sin cables | Cast visible siempre, mini-controlador persistente |
 
-### Fuera de alcance (MVP)
+### Fuera de alcance
 
-Descarga/grabación de contenido, catch-up/timeshift, Android TV, iOS, cuentas en la nube,
-sincronización entre dispositivos, agregación de listas públicas.
+Catch-up/timeshift, iOS, cuentas en la nube, sincronización entre dispositivos
+(más allá del enlace móvil ↔ TV), agregación de listas públicas.
+La descarga de contenido y la shell de Android TV ya están implementadas.
 
 ---
 
@@ -240,8 +241,8 @@ Objetivo: 50.000 canales importados en < 20 s y scroll a 60 fps en gama media
 (Pixel 6a / Galaxy A54 como dispositivos de referencia).
 
 ### ADR-007 · Vertical Slice Architecture como monolito modular
-**Decisión**: organizar el código por capacidades (`source`, `catalog`, `player`, después
-`epg` y `cast`) y generar un único APK. Cada slice puede contener UI, aplicación y datos
+**Decisión**: organizar el código por capacidades (`source`, `catalog`, `player`, `epg`,
+`cast`, `series` y `tvlink`) y generar un único APK. Cada slice puede contener UI, aplicación y datos
 específicos. Sólo la infraestructura verdaderamente transversal vive en `core`.
 
 **Motivo**: una arquitectura horizontal por capas hace que cada historia modifique varios
