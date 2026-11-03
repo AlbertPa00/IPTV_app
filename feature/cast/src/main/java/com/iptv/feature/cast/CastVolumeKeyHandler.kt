@@ -13,7 +13,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class CastVolumeKeyHandler @Inject constructor(
-    @ApplicationContext private val appContext: Context,
+    @param:ApplicationContext private val appContext: Context,
 ) {
     /** Devuelve true si el evento se aplicó a la sesión Cast activa. */
     fun handle(event: KeyEvent): Boolean {

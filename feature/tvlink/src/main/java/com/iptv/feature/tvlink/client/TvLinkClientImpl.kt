@@ -62,7 +62,7 @@ import kotlinx.coroutines.launch
  */
 @Singleton
 internal class TvLinkClientImpl @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
     private val prefs: AppPreferences,
     private val playback: PlaybackSession,
     private val resolver: ChannelResolver,

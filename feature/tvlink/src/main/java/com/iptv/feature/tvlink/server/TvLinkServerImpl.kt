@@ -17,6 +17,7 @@ import com.iptv.core.common.tvlink.TvLinkHost
 import com.iptv.core.common.tvlink.TvLinkHostStatus
 import com.iptv.core.storage.dao.CategoryDao
 import com.iptv.core.storage.dao.ChannelDao
+import com.iptv.core.storage.dao.ChannelRemoteDao
 import com.iptv.core.storage.dao.SourceDao
 import com.iptv.core.storage.entity.ChannelEntity
 import com.iptv.core.storage.entity.Kinds
@@ -66,11 +67,12 @@ import kotlinx.coroutines.flow.update
  */
 @Singleton
 internal class TvLinkServerImpl @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
     private val playback: PlaybackSession,
     private val prefs: AppPreferences,
     private val resolver: ChannelResolver,
     private val channelDao: ChannelDao,
+    private val channelRemoteDao: ChannelRemoteDao,
     private val categoryDao: CategoryDao,
     private val sourceDao: SourceDao,
     private val remoteSources: RemoteSourceController,
@@ -395,12 +397,12 @@ internal class TvLinkServerImpl @Inject constructor(
         val limit = cmd.limit.coerceIn(1, MAX_REMOTE_PAGE)
         val sid = sourceDao.findActive()?.id
         val items = sid?.let {
-            channelDao.listForRemote(
+            channelRemoteDao.listForRemote(
                 it, kind, group, uncat, null, cmd.favoritesOnly, query, limit, cmd.offset,
             )
         }.orEmpty()
         val total = sid?.let {
-            channelDao.countForRemote(it, kind, group, uncat, null, cmd.favoritesOnly, query)
+            channelRemoteDao.countForRemote(it, kind, group, uncat, null, cmd.favoritesOnly, query)
         } ?: 0
         conn.socket.send(
             LinkMsg.CatalogPage(
@@ -416,7 +418,7 @@ internal class TvLinkServerImpl @Inject constructor(
         val groups = sourceDao.findActive()?.id?.let { sid ->
             val names = categoryDao.visibleBySource(sid, kind)
                 .associate { it.externalId to it.name }
-            channelDao.remoteGroupCounts(sid, kind).map { c ->
+            channelRemoteDao.remoteGroupCounts(sid, kind).map { c ->
                 // Clave vacía = "sin categoría" (el nombre lo localiza el mando).
                 RemoteGroupDto(
                     key = c.groupKey ?: "",

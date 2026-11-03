@@ -56,7 +56,7 @@ class CatalogSyncWorker @dagger.assisted.AssistedInject constructor(
 
 @Singleton
 class WorkManagerCatalogSyncScheduler @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
 ) : CatalogSyncScheduler {
 
     override fun apply(enabled: Boolean, wifiOnly: Boolean) {

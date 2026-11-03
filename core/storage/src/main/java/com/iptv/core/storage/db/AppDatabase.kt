@@ -4,6 +4,7 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import com.iptv.core.storage.dao.CategoryDao
 import com.iptv.core.storage.dao.ChannelDao
+import com.iptv.core.storage.dao.ChannelRemoteDao
 import com.iptv.core.storage.dao.DownloadDao
 import com.iptv.core.storage.dao.PlaybackHistoryDao
 import com.iptv.core.storage.dao.ProgrammeDao
@@ -39,6 +40,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun sourceDao(): SourceDao
     abstract fun categoryDao(): CategoryDao
     abstract fun channelDao(): ChannelDao
+    abstract fun channelRemoteDao(): ChannelRemoteDao
     abstract fun programmeDao(): ProgrammeDao
     abstract fun playbackHistoryDao(): PlaybackHistoryDao
     abstract fun downloadDao(): DownloadDao

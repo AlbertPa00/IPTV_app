@@ -45,7 +45,7 @@ import okhttp3.OkHttpClient
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class CastPlaybackController @Inject constructor(
-    @ApplicationContext private val appContext: Context,
+    @param:ApplicationContext private val appContext: Context,
     private val okHttpClient: OkHttpClient,
 ) : CastController {
 

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.iptv.core.storage.dao.CategoryDao
 import com.iptv.core.storage.dao.ChannelDao
+import com.iptv.core.storage.dao.ChannelRemoteDao
 import com.iptv.core.storage.dao.DownloadDao
 import com.iptv.core.storage.dao.PlaybackHistoryDao
 import com.iptv.core.storage.dao.ProgrammeDao
@@ -68,6 +69,9 @@ object StorageModule {
 
     @Provides
     fun channelDao(db: AppDatabase): ChannelDao = db.channelDao()
+
+    @Provides
+    fun channelRemoteDao(db: AppDatabase): ChannelRemoteDao = db.channelRemoteDao()
 
     @Provides
     fun programmeDao(db: AppDatabase): ProgrammeDao = db.programmeDao()

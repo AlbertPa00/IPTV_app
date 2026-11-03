@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.map
  */
 @Singleton
 class AppPreferences @Inject constructor(
-    @ApplicationContext context: Context,
+    @param:ApplicationContext context: Context,
 ) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

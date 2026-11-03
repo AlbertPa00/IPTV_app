@@ -35,7 +35,7 @@ import kotlinx.coroutines.flow.first
  */
 @Singleton
 class WorkManagerDownloadController @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
     private val downloadDao: DownloadDao,
     private val channelDao: ChannelDao,
     private val sourceDao: SourceDao,
