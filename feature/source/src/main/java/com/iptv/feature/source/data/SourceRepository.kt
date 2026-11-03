@@ -1,13 +1,10 @@
 package com.iptv.feature.source.data
 
-import android.content.Context
 import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.room.withTransaction
 import com.iptv.core.common.dispatchers.AppDispatchers
 import com.iptv.core.common.download.DownloadController
 import com.iptv.core.common.text.LanguageTag
-import com.iptv.core.common.text.TextNormalizer
 import com.iptv.core.network.DEFAULT_USER_AGENT
 import com.iptv.core.storage.dao.CategoryDao
 import com.iptv.core.storage.dao.ChannelDao
@@ -16,7 +13,6 @@ import com.iptv.core.storage.dao.ProgrammeDao
 import com.iptv.core.storage.dao.SourceDao
 import com.iptv.core.storage.db.AppDatabase
 import com.iptv.core.storage.entity.CategoryEntity
-import com.iptv.core.storage.entity.CategoryStagingEntity
 import com.iptv.core.storage.entity.ChannelEntity
 import com.iptv.core.storage.entity.ChannelStagingEntity
 import com.iptv.core.storage.entity.Kinds
@@ -26,17 +22,11 @@ import com.iptv.core.storage.entity.SourceTypes
 import com.iptv.core.storage.security.CredentialCrypto
 import com.iptv.feature.source.data.m3u.M3uContentClassifier
 import com.iptv.feature.source.data.m3u.M3uParser
-import com.iptv.feature.source.data.m3u.ParsedChannel
 import com.iptv.feature.source.data.xtream.HttpCodeException
-import com.iptv.feature.source.data.xtream.XtCategory
-import com.iptv.feature.source.data.xtream.XtSeries
-import com.iptv.feature.source.data.xtream.XtStream
 import com.iptv.feature.source.data.xtream.XtreamClient
-import com.iptv.feature.source.data.xtream.XtreamStreamUrlBuilder
 import com.iptv.feature.source.domain.SourceError
 import com.iptv.feature.source.domain.SourceSyncPhase
 import com.iptv.feature.source.domain.SyncStep
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -56,14 +46,6 @@ import java.io.BufferedReader
 import java.io.File
 import java.io.IOException
 import java.io.InputStreamReader
-import java.nio.ByteBuffer
-import java.nio.CharBuffer
-import java.nio.charset.Charset
-import java.nio.charset.CodingErrorAction
-import java.nio.charset.StandardCharsets
-import java.security.DigestInputStream
-import java.security.MessageDigest
-import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -74,7 +56,6 @@ import javax.inject.Singleton
  */
 @Singleton
 class SourceRepository @Inject constructor(
-    @param:ApplicationContext private val appContext: Context,
     private val database: AppDatabase,
     private val sourceDao: SourceDao,
     private val categoryDao: CategoryDao,
@@ -85,6 +66,7 @@ class SourceRepository @Inject constructor(
     private val xtreamClient: XtreamClient,
     private val credentialCrypto: CredentialCrypto,
     private val downloadController: DownloadController,
+    private val playlistFiles: PlaylistFileStore,
     private val dispatchers: AppDispatchers,
 ) {
 
@@ -149,14 +131,14 @@ class SourceRepository @Inject constructor(
         var copiedFile: File? = null
         var sourceId: Long? = null
         try {
-            val stored = copyPlaylistToInternalStorage(uri)
+            val stored = playlistFiles.copyToInternalStorage(uri)
             val file = stored.file
             if (stored.created) copiedFile = file
-            val sourceName = displayName ?: queryDisplayName(uri)
+            val sourceName = displayName ?: playlistFiles.displayName(uri)
             val existingSource = sourceDao.findByUrl(file.absolutePath)
             val id = existingSource?.id ?: ensureM3uFile(file, sourceName)
             if (existingSource == null) sourceId = id
-            file.bufferedReader(detectCharset(file)).use { reader ->
+            file.bufferedReader(playlistFiles.detectCharset(file)).use { reader ->
                 importPlaylist(id, reader) { count ->
                     emit(SourceSyncPhase.Progress(SyncStep.IMPORTING, count))
                 }
@@ -234,7 +216,7 @@ class SourceRepository @Inject constructor(
                 } else {
                     try {
                         val file = File(path)
-                        file.bufferedReader(detectCharset(file)).use { reader ->
+                        file.bufferedReader(playlistFiles.detectCharset(file)).use { reader ->
                             importPlaylist(source.id, reader) { count ->
                                 emit(SourceSyncPhase.Progress(SyncStep.IMPORTING, count))
                             }
@@ -287,7 +269,7 @@ class SourceRepository @Inject constructor(
             playbackHistoryDao.deleteBySource(id)
             sourceDao.deleteById(id)
         }
-        if (source?.type == SourceTypes.M3U_FILE) source.url?.let(::File)?.let(::deleteStoredPlaylist)
+        if (source?.type == SourceTypes.M3U_FILE) source.url?.let(::File)?.let(playlistFiles::delete)
         if (sourceDao.observeActive().first() == null) {
             sourceDao.observeAll().first().firstOrNull()?.let { sourceDao.setActive(it.id) }
         }
@@ -437,81 +419,6 @@ class SourceRepository @Inject constructor(
         return null
     }
 
-    private fun List<XtCategory>.toEntities(
-        sourceId: Long,
-        kind: String,
-    ): List<CategoryEntity> = distinctBy { it.category_id }.mapIndexed { index, category ->
-        CategoryEntity(
-            sourceId = sourceId,
-            externalId = categoryKey(kind, category.category_id),
-            kind = kind,
-            name = category.category_name,
-            sortOrder = index,
-            language = LanguageTag.detect(category.category_name),
-        )
-    }
-
-    private fun XtStream.toLiveEntity(
-        sourceId: Long,
-        server: ParsedServer,
-        username: String,
-        password: String,
-    ) = ChannelEntity(
-        sourceId = sourceId,
-        externalId = "live:$stream_id",
-        name = name,
-        nameNorm = TextNormalizer.searchKey(name),
-        streamUrl = direct_source?.takeIf { it.isNotBlank() }
-            ?: XtreamStreamUrlBuilder.live(server.baseUrl, username, password, stream_id, container_extension),
-        logoUrl = stream_icon,
-        tvgId = epg_channel_id,
-        groupTitle = effectiveCategoryId.takeIf { it.isNotBlank() }
-            ?.let { categoryKey(Kinds.LIVE, it) },
-        kind = Kinds.LIVE,
-        containerExt = container_extension,
-        sortOrder = num,
-    )
-
-    private fun XtStream.toVodEntity(
-        sourceId: Long,
-        server: ParsedServer,
-        username: String,
-        password: String,
-    ) = ChannelEntity(
-        sourceId = sourceId,
-        externalId = "vod:$stream_id",
-        name = name,
-        nameNorm = TextNormalizer.searchKey(name),
-        streamUrl = direct_source?.takeIf { it.isNotBlank() }
-            ?: XtreamStreamUrlBuilder.movie(server.baseUrl, username, password, stream_id, container_extension),
-        logoUrl = stream_icon,
-        groupTitle = effectiveCategoryId.takeIf { it.isNotBlank() }
-            ?.let { categoryKey(Kinds.VOD, it) },
-        kind = Kinds.VOD,
-        containerExt = container_extension,
-        sortOrder = num,
-    )
-
-    private fun XtSeries.toSeriesEntity(sourceId: Long) = ChannelEntity(
-        sourceId = sourceId,
-        externalId = "series:$series_id",
-        name = name,
-        nameNorm = TextNormalizer.searchKey(name),
-        streamUrl = "",
-        logoUrl = cover,
-        groupTitle = effectiveCategoryId.takeIf { it.isNotBlank() }
-            ?.let { categoryKey(Kinds.SERIES, it) },
-        kind = Kinds.SERIES,
-        sortOrder = num,
-    )
-
-    private fun categoryKey(kind: String, categoryId: String) = "$kind:$categoryId"
-
-    private fun ChannelEntity.withLanguage(langByGroup: Map<String, String>) = copy(
-        language = groupTitle?.let { langByGroup[it] }?.takeIf { it.isNotBlank() }
-            ?: LanguageTag.detect(name),
-    )
-
     private suspend fun importPlaylist(
         sourceId: Long,
         reader: BufferedReader,
@@ -554,109 +461,9 @@ class SourceRepository @Inject constructor(
         ensureActiveSource(sourceId)
     }
 
-    private fun addCategory(
-        categories: MutableMap<String, CategoryEntity>,
-        sourceId: Long,
-        groupTitle: String?,
-        kind: String,
-    ) {
-        val name = groupTitle?.takeIf { it.isNotBlank() } ?: return
-        val key = categoryKey(kind, name)
-        categories.getOrPut(key) {
-            CategoryEntity(
-                sourceId = sourceId,
-                externalId = key,
-                kind = kind,
-                name = name,
-                sortOrder = categories.size,
-                language = LanguageTag.detect(name),
-            )
-        }
-    }
-
-    /** `tvg-country` llega como "ES", "ES;FR" o "ES, EN": primer código válido. */
-    private fun ParsedChannel.countryCode(): String? =
-        tvgCountry?.substringBefore(';')?.substringBefore(',')?.trim()?.uppercase()
-            ?.takeIf { it.length in 2..3 && it.all(Char::isLetter) }
-
-    private fun ParsedChannel.toStagingEntity(sourceId: Long, kind: String) = ChannelStagingEntity(
-        sourceId = sourceId,
-        externalId = url,
-        name = name,
-        nameNorm = TextNormalizer.searchKey(name),
-        streamUrl = url,
-        logoUrl = tvgLogo,
-        tvgId = tvgId,
-        groupTitle = groupTitle?.let { categoryKey(kind, it) },
-        kind = kind,
-        containerExt = containerExt,
-        sortOrder = sortOrder,
-        userAgent = userAgent?.takeIf { it.isNotBlank() },
-        referrer = referrer?.takeIf { it.isNotBlank() },
-    )
-
-    private fun ChannelEntity.toStaging() = ChannelStagingEntity(
-        sourceId = sourceId,
-        externalId = externalId,
-        name = name,
-        nameNorm = nameNorm,
-        streamUrl = streamUrl,
-        logoUrl = logoUrl,
-        tvgId = tvgId,
-        groupTitle = groupTitle,
-        kind = kind,
-        containerExt = containerExt,
-        sortOrder = sortOrder,
-        language = language,
-        userAgent = userAgent,
-        referrer = referrer,
-    )
-
-    private fun CategoryEntity.toStaging() = CategoryStagingEntity(
-        sourceId = sourceId,
-        externalId = externalId,
-        kind = kind,
-        name = name,
-        sortOrder = sortOrder,
-        language = language,
-    )
-
-    private fun copyPlaylistToInternalStorage(uri: Uri): StoredPlaylist {
-        val directory = playlistDirectory()
-        val temporary = File(directory, "${UUID.randomUUID()}.tmp")
-        val digest = MessageDigest.getInstance("SHA-256")
-        val input = appContext.contentResolver.openInputStream(uri)
-            ?: throw IOException("No se pudo abrir el archivo")
-
-        DigestInputStream(input, digest).use { source ->
-            temporary.outputStream().use { output -> source.copyTo(output) }
-        }
-
-        val target = File(directory, "${digest.digest().toHex()}.m3u")
-        if (target.exists()) {
-            temporary.delete()
-            return StoredPlaylist(target, created = false)
-        }
-        if (!temporary.renameTo(target)) {
-            temporary.delete()
-            throw IOException("No se pudo guardar el archivo")
-        }
-        return StoredPlaylist(target, created = true)
-    }
-
-    private fun detectCharset(file: File): Charset {
-        val sample = ByteArray(CHARSET_SAMPLE_SIZE)
-        val count = file.inputStream().use { it.read(sample) }.coerceAtLeast(0)
-        val decoder = StandardCharsets.UTF_8.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-        val result = decoder.decode(ByteBuffer.wrap(sample, 0, count), CharBuffer.allocate(count * 2 + 1), false)
-        return if (result.isError) StandardCharsets.ISO_8859_1 else StandardCharsets.UTF_8
-    }
-
     private suspend fun cleanupFailedFileImport(sourceId: Long?, file: File?) {
         cleanupFailedImport(sourceId)
-        file?.let(::deleteStoredPlaylist)
+        file?.let(playlistFiles::delete)
     }
 
     // Las filas de staging no mueren con la fuente: sin este borrado cada alta
@@ -668,30 +475,6 @@ class SourceRepository @Inject constructor(
             sourceDao.deleteById(sourceId)
         }
     }
-
-    private fun deleteStoredPlaylist(file: File) {
-        if (file.canonicalFile.parentFile == playlistDirectory().canonicalFile) file.delete()
-    }
-
-    private fun playlistDirectory(): File =
-        File(appContext.filesDir, PLAYLIST_DIRECTORY).apply { mkdirs() }
-
-    private fun ByteArray.toHex(): String =
-        joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
-
-    private fun queryDisplayName(uri: Uri): String? =
-        appContext.contentResolver.query(
-            uri,
-            arrayOf(OpenableColumns.DISPLAY_NAME),
-            null,
-            null,
-            null,
-        )?.use { cursor ->
-            if (!cursor.moveToFirst()) return@use null
-            cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
-                .substringBeforeLast('.')
-                .takeIf { it.isNotBlank() }
-        }
 
     /**
      * Funde el catálogo volcado en las tablas de staging en una transacción.
@@ -809,12 +592,6 @@ class SourceRepository @Inject constructor(
         return ParsedServer(url.scheme, url.host, url.port)
     }
 
-    private data class ParsedServer(val scheme: String, val host: String, val port: Int) {
-        val baseUrl: String = "$scheme://$host:$port"
-    }
-
-    private data class StoredPlaylist(val file: File, val created: Boolean)
-
     private class EmptyPlaylistException : IllegalArgumentException()
 
     private companion object {
@@ -823,7 +600,5 @@ class SourceRepository @Inject constructor(
         const val SECTION_LIVE = "live"
         const val SECTION_VOD = "vod"
         const val SECTION_SERIES = "series"
-        const val CHARSET_SAMPLE_SIZE = 64 * 1024
-        const val PLAYLIST_DIRECTORY = "playlists"
     }
 }
