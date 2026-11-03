@@ -12,9 +12,19 @@ coreSplashscreen = "1.2.0"
 appcompat = "1.8.0"
 nanohttpd = "2.3.1"
 coil = "3.6.3"
+# media3 queda en 1.9.x hasta que org.jellyfin.media3:media3-ffmpeg-decoder
+# publique un build compilado contra >= 1.10 (hoy el último es 1.9.0+1 y su
+# extension renderer usa APIs inestables de media3-decoder). Subir el core
+# sin el decoder rompe AC3/EAC3 (EXTENSION_RENDERER_MODE_ON en el player).
+# Además, 1.11 eliminó símbolos deprecados; revisar RELEASENOTES al migrar.
 media3 = "1.9.4"
+# 23.0.0 arrastra mediarouter:1.9.0-beta01; validar en Chromecast real junto
+# con el bump de media3-cast (van en el mismo lote de riesgo Cast).
 castFramework = "22.3.1"
 okhttp = "5.5.1"
+# Fork mantenido dev.ffmpegkit-maintained (el upstream original murió en
+# 2023). No bump sin revisar el firmante del AAR; 8.1.9 disponible pero va
+# en el lote Cast (LiveTsHlsSession) con validación en dispositivo.
 ffmpegkit = "8.1.7"
 room = "2.8.5"
 paging = "3.5.3"
@@ -93,7 +103,9 @@ media3-ui-compose = { group = "androidx.media3", name = "media3-ui-compose", ver
 media3-session = { group = "androidx.media3", name = "media3-session", version.ref = "media3" }
 media3-cast = { group = "androidx.media3", name = "media3-cast", version.ref = "media3" }
 # Binario del decoder FFmpeg de Media3 publicado por Jellyfin (Google no lo
-# publica en Maven; el upstream es source-only). "1.5.0" = versión media3 base.
+# publica en Maven; el upstream es source-only). La parte entera (1.9.0) es
+# la versión media3 contra la que compiló: no mezclar con media3 mayor sin
+# probar un stream AC3/EAC3 en dispositivo real.
 media3-decoder-ffmpeg = { group = "org.jellyfin.media3", name = "media3-ffmpeg-decoder", version = "1.9.0+1" }
 play-services-cast-framework = { group = "com.google.android.gms", name = "play-services-cast-framework", version.ref = "castFramework" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
