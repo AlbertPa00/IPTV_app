@@ -9,7 +9,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -25,7 +24,6 @@ import com.iptv.core.common.playback.PlaybackErrorKind
 import com.iptv.core.common.playback.PlaybackInfo
 import com.iptv.core.common.playback.PlaybackSession
 import com.iptv.core.common.prefs.AppPreferences
-import com.iptv.core.network.DEFAULT_USER_AGENT
 import com.iptv.core.network.StreamProber
 import com.iptv.core.storage.dao.ChannelDao
 import com.iptv.core.storage.dao.DownloadDao
@@ -33,8 +31,6 @@ import com.iptv.core.storage.dao.PlaybackHistoryDao
 import com.iptv.core.storage.dao.SourceDao
 import com.iptv.core.storage.entity.ChannelEntity
 import com.iptv.core.storage.entity.Kinds
-import com.iptv.core.storage.entity.PlaybackHistoryEntity
-import com.iptv.core.storage.entity.SourceEntity
 import com.iptv.feature.player.ui.PlaybackMediaItemFactory
 import com.iptv.feature.player.ui.PlaybackResilience
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -49,7 +45,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -124,8 +119,9 @@ class PlaybackSessionImpl @Inject constructor(
 
     private var sleepTimerJob: Job? = null
 
-    /** Bucle de persistencia de progreso VOD. */
-    private var historyJob: Job? = null
+    /** Persistencia de progreso VOD: sólo lee estado, nunca muta el player. */
+    private val progressHistory =
+        ProgressHistory(playbackHistoryDao, sessionScope, _nowPlaying, _player)
 
     private var bufferParams =
         PlaybackResilience.bufferParams(PlaybackResilience.PROFILE_AUTO)
@@ -187,7 +183,7 @@ class PlaybackSessionImpl @Inject constructor(
                 return
             }
             if (sniffRetry(error)) return
-            if (PlaybackResilience.isRetriableError(error.errorCode, httpStatusOf(error)) &&
+            if (PlaybackResilience.isRetriableError(error.errorCode, PlaybackResilience.httpStatusOf(error)) &&
                 scheduleReconnect()
             ) {
                 return
@@ -328,12 +324,11 @@ class PlaybackSessionImpl @Inject constructor(
             val position = player.currentPosition
             if (duration > 0 && duration != C.TIME_UNSET && position > 0) {
                 runBlocking {
-                    withContext(Dispatchers.IO) { writeProgress(np, position, duration) }
+                    withContext(Dispatchers.IO) { progressHistory.write(np, position, duration) }
                 }
             }
         }
-        historyJob?.cancel()
-        historyJob = null
+        progressHistory.stop()
         reconnectJob?.cancel()
         bufferingWatchdog?.cancel()
         sleepTimerJob?.cancel()
@@ -388,7 +383,7 @@ class PlaybackSessionImpl @Inject constructor(
         val source = sourceDao.findById(channel.sourceId)
 
         // Prioridad: cabeceras propias del canal (#EXTVLCOPT) > las de la fuente.
-        val (userAgent, referrer) = headersFor(channel, source)
+        val (userAgent, referrer) = streamHeadersFor(channel, source)
         currentRequestHeaders = requestHeaders(userAgent, referrer)
 
         // OkHttpDataSource comparte el pool del cliente inyectado: el zapping
@@ -439,7 +434,7 @@ class PlaybackSessionImpl @Inject constructor(
         localPlayer = newLocalPlayer
         registerNetworkCallback()
 
-        val resumeAt = if (isLive) 0L else resumePosition(channel.id)
+        val resumeAt = if (isLive) 0L else progressHistory.resumePosition(channel.id)
         try {
             newLocalPlayer.setMediaItem(item, resumeAt)
             newLocalPlayer.prepare()
@@ -455,7 +450,7 @@ class PlaybackSessionImpl @Inject constructor(
             return
         }
 
-        startProgressLoop(isLive)
+        progressHistory.start(isLive)
 
         // El player remoto vive en el controller (ámbito de proceso); si ya
         // hay sesión activa se transfiere la reproducción en curso.
@@ -499,7 +494,7 @@ class PlaybackSessionImpl @Inject constructor(
         val item = buildMediaItem(channel, isLive)
         mediaItem = item
         remoteUrl = channel.streamUrl
-        val resumeAt = if (isLive) 0L else resumePosition(channel.id)
+        val resumeAt = if (isLive) 0L else progressHistory.resumePosition(channel.id)
         localPlayer?.let { local ->
             local.setMediaItem(item, resumeAt)
             local.prepare()
@@ -508,7 +503,7 @@ class PlaybackSessionImpl @Inject constructor(
         if (isCasting) {
             castController.loadOnRemote(item, castSpec(channel))
         }
-        startProgressLoop(isLive)
+        progressHistory.start(isLive)
     }
 
     /** Publica la identidad del canal en reproducción (sin entidad Room). */
@@ -522,52 +517,6 @@ class PlaybackSessionImpl @Inject constructor(
             isFavorite = channel.isFavorite,
         )
     }
-
-    /** Bucle de persistencia de progreso: sólo VOD/episodios. */
-    private fun startProgressLoop(isLive: Boolean) {
-        historyJob?.cancel()
-        historyJob = null
-        if (isLive) return
-        historyJob = sessionScope.launch {
-            while (isActive) {
-                delay(HISTORY_SAVE_INTERVAL_MS)
-                persistProgress()
-            }
-        }
-    }
-
-    private fun persistProgress() {
-        val np = _nowPlaying.value ?: return
-        if (np.isLive) return
-        val player = _player.value ?: return
-        val duration = player.duration
-        val position = player.currentPosition
-        if (duration <= 0 || duration == C.TIME_UNSET || position <= 0) return
-        sessionScope.launch(Dispatchers.IO) { writeProgress(np, position, duration) }
-    }
-
-    private suspend fun writeProgress(np: NowPlaying, position: Long, duration: Long) {
-        if (position >= duration * COMPLETE_THRESHOLD) {
-            playbackHistoryDao.delete(np.channelId)
-        } else {
-            playbackHistoryDao.upsert(
-                PlaybackHistoryEntity(
-                    channelId = np.channelId,
-                    sourceId = np.sourceId,
-                    positionMs = position,
-                    durationMs = duration,
-                    updatedAt = System.currentTimeMillis(),
-                ),
-            )
-        }
-    }
-
-    private suspend fun resumePosition(channelId: Long): Long =
-        playbackHistoryDao.find(channelId)?.let { entry ->
-            val completed = entry.durationMs > 0 &&
-                entry.positionMs >= entry.durationMs * COMPLETE_THRESHOLD
-            if (completed) 0L else entry.positionMs
-        } ?: 0L
 
     private suspend fun buildMediaItem(channel: ChannelEntity, isLive: Boolean): MediaItem {
         // Si hay una descarga completa se reproduce el fichero local; la URL
@@ -716,18 +665,6 @@ class PlaybackSessionImpl @Inject constructor(
         return true
     }
 
-    /** Extrae el código HTTP si el fallo vino de una respuesta del servidor. */
-    private fun httpStatusOf(error: PlaybackException): Int? {
-        var cause: Throwable? = error.cause
-        while (cause != null) {
-            if (cause is HttpDataSource.InvalidResponseCodeException) {
-                return cause.responseCode
-            }
-            cause = cause.cause
-        }
-        return null
-    }
-
     /**
      * Vigila la conectividad real: sin red se marca de inmediato y al volver
      * se reintenta sin esperar al backoff.
@@ -772,28 +709,10 @@ class PlaybackSessionImpl @Inject constructor(
     // -- Utilidades -------------------------------------------------------------
 
     private suspend fun headersFor(channel: ChannelEntity): Pair<String, String?> =
-        headersFor(channel, sourceDao.findById(channel.sourceId))
-
-    private fun headersFor(
-        channel: ChannelEntity,
-        source: SourceEntity?,
-    ): Pair<String, String?> {
-        val userAgent = channel.userAgent?.takeIf { it.isNotBlank() }
-            ?: source?.userAgent ?: DEFAULT_USER_AGENT
-        val referrer = channel.referrer?.takeIf { it.isNotBlank() }
-            ?: source?.referrer?.takeIf { it.isNotBlank() }
-        return userAgent to referrer
-    }
-
-    private fun requestHeaders(userAgent: String, referrer: String?) = buildMap {
-        put("User-Agent", userAgent)
-        referrer?.let { put("Referer", it) }
-    }
+        streamHeadersFor(channel, sourceDao.findById(channel.sourceId))
 
     private companion object {
         const val TAG = "IptvPlayback"
-        const val HISTORY_SAVE_INTERVAL_MS = 10_000L
         const val BUFFERING_TIMEOUT_MS = 20_000L
-        const val COMPLETE_THRESHOLD = 0.95
     }
 }

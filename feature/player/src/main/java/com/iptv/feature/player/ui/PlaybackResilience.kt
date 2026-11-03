@@ -1,6 +1,7 @@
 package com.iptv.feature.player.ui
 
 import androidx.media3.common.PlaybackException
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import com.iptv.core.common.playback.PlaybackErrorKind
 import com.iptv.core.common.prefs.AppPreferences
@@ -112,6 +113,18 @@ object PlaybackResilience {
 
             else -> PlaybackErrorKind.GENERIC
         }
+
+    /** Extrae el código HTTP si el fallo vino de una respuesta del servidor. */
+    fun httpStatusOf(error: PlaybackException): Int? {
+        var cause: Throwable? = error.cause
+        while (cause != null) {
+            if (cause is HttpDataSource.InvalidResponseCodeException) {
+                return cause.responseCode
+            }
+            cause = cause.cause
+        }
+        return null
+    }
 
     /** Backoff exponencial por intento de reconexión: 1 s, 2 s, 4 s… tope 10 s. */
     fun reconnectDelayMs(attempt: Int): Long {
