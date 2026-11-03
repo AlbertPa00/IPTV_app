@@ -10,6 +10,7 @@ import javax.inject.Singleton
 
 @Module
 @InstallIn(SingletonComponent::class)
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal abstract class PlayerModule {
     /**
      * Singleton de proceso (a diferencia del CastController, que es por

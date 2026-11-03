@@ -69,7 +69,7 @@ import okhttp3.OkHttpClient
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Singleton
 class PlaybackSessionImpl @Inject constructor(
-    @ApplicationContext private val appContext: Context,
+    @param:ApplicationContext private val appContext: Context,
     private val channelDao: ChannelDao,
     private val sourceDao: SourceDao,
     private val playbackHistoryDao: PlaybackHistoryDao,

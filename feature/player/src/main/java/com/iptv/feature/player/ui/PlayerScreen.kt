@@ -20,18 +20,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,26 +34,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.DownloadDone
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.BrightnessMedium
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Star
@@ -68,9 +58,7 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -78,10 +66,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -97,7 +81,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -107,30 +90,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.common.C
-import androidx.media3.common.Format
 import androidx.media3.common.Player
-import androidx.media3.common.TrackGroup
-import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import com.iptv.core.designsystem.components.ConfirmDeleteDialog
-import com.iptv.core.designsystem.components.IptvAsyncImage
 import com.iptv.core.designsystem.components.LoadingState
-import com.iptv.core.storage.entity.ChannelEntity
 import com.iptv.core.storage.entity.DownloadEntity
 import com.iptv.core.storage.entity.DownloadStatus
 import com.iptv.feature.player.R
@@ -1112,281 +1086,6 @@ fun PlayerScreen(
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SeekBar(
-    positionMs: Long,
-    durationMs: Long,
-    bufferedFraction: Float,
-    scrubFraction: Float?,
-    onScrub: (Float) -> Unit,
-    onScrubFinished: (Float) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val shownFraction = scrubFraction
-        ?: if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-    val shownPosition = (shownFraction * durationMs).toLong()
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = formatDuration(shownPosition),
-            color = Color.White,
-            style = MaterialTheme.typography.labelMedium,
-        )
-        Slider(
-            value = shownFraction,
-            onValueChange = onScrub,
-            onValueChangeFinished = { onScrubFinished(shownFraction) },
-            colors = SliderDefaults.colors(thumbColor = PlayerCarmine),
-            // Pista propia: fondo grafito, tramo bufferizado en gris y lo
-            // reproducido en carmín (muestra la salud del stream).
-            track = { sliderState ->
-                val trackColor = PlayerGraphite
-                val bufferedColor = PlayerMuted.copy(alpha = 0.35f)
-                val playedColor = PlayerCarmine
-                Canvas(Modifier.fillMaxWidth().height(3.dp)) {
-                    val radius = CornerRadius(size.height / 2f)
-                    drawRoundRect(trackColor, size = size, cornerRadius = radius)
-                    drawRoundRect(
-                        bufferedColor,
-                        size = size.copy(width = size.width * bufferedFraction.coerceIn(0f, 1f)),
-                        cornerRadius = radius,
-                    )
-                    drawRoundRect(
-                        playedColor,
-                        size = size.copy(width = size.width * sliderState.value.coerceIn(0f, 1f)),
-                        cornerRadius = radius,
-                    )
-                }
-            },
-            modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
-        )
-        Text(
-            text = formatDuration(durationMs),
-            color = PlayerMuted,
-            style = MaterialTheme.typography.labelMedium,
-        )
-    }
-}
-
-/** Botón redondo de entrada/salida de pantalla completa (esquina en horizontal). */
-@Composable
-private fun FullscreenToggle(
-    fullscreen: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    IconButton(
-        onClick = onClick,
-        modifier = modifier.size(48.dp).clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.45f)),
-    ) {
-        Icon(
-            imageVector = if (fullscreen) {
-                Icons.Filled.FullscreenExit
-            } else {
-                Icons.Filled.Fullscreen
-            },
-            contentDescription = stringResource(
-                if (fullscreen) R.string.player_exit_fullscreen else R.string.player_fullscreen,
-            ),
-            tint = Color.White,
-        )
-    }
-}
-
-/** Panel lateral con la lista de canales en directo; resalta el actual. */
-@Composable
-private fun ChannelListPanel(
-    channels: List<ChannelEntity>,
-    currentId: Long?,
-    onSelect: (Long) -> Unit,
-    onClose: () -> Unit,
-) {
-    val haptics = LocalHapticFeedback.current
-    Surface(
-        color = Color(0xF20F1014),
-        modifier = Modifier.fillMaxHeight().width(340.dp)
-            .clickable(enabled = true, onClick = onClose),
-    ) {
-        LazyColumn(contentPadding = PaddingValues(vertical = 12.dp)) {
-            items(channels, key = { it.id }) { channel ->
-                val isCurrent = channel.id == currentId
-                Row(
-                    modifier = Modifier.fillMaxWidth()
-                        .background(if (isCurrent) PlayerCarmine.copy(alpha = 0.18f) else Color.Transparent)
-                        .clickable {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onSelect(channel.id)
-                        }
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.size(52.dp, 36.dp).clip(RoundedCornerShape(6.dp))
-                            .background(PlayerGraphite),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        IptvAsyncImage(
-                            model = channel.logoUrl,
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize().padding(3.dp),
-                            animated = true,
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        text = channel.name,
-                        color = if (isCurrent) PlayerCarmine else Color.White,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Pantalla mostrada mientras se emite: sustituye al vídeo (que va a la TV y
- * en el teléfono se ve negro) por el canal, el dispositivo de destino, el
- * volumen del receptor y la opción de devolver la reproducción al móvil.
- */
-@Composable
-private fun CastBackdrop(
-    state: PlayerViewModel.UiState,
-    volume: Float,
-    muted: Boolean,
-    onVolumeChange: (Float) -> Unit,
-    onMuteToggle: () -> Unit,
-    onStopCasting: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier.background(
-            Brush.verticalGradient(listOf(Color(0xFF14161C), Color(0xFF0A0B0F))),
-        ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 32.dp).widthIn(max = 460.dp),
-        ) {
-            Box(
-                Modifier.size(96.dp).clip(RoundedCornerShape(16.dp))
-                    .background(PlayerGraphite),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (state.channel?.logoUrl.isNullOrBlank()) {
-                    Icon(
-                        imageVector = Icons.Filled.Cast,
-                        contentDescription = null,
-                        tint = PlayerCarmine,
-                        modifier = Modifier.size(40.dp),
-                    )
-                } else {
-                    IptvAsyncImage(
-                        model = state.channel?.logoUrl,
-                        contentDescription = state.channel?.name,
-                        modifier = Modifier.fillMaxSize().padding(10.dp),
-                        animated = true,
-                    )
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = state.channel?.name.orEmpty(),
-                color = Color.White,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Filled.Cast,
-                    contentDescription = null,
-                    tint = PlayerCarmine,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = stringResource(
-                        R.string.player_casting_to,
-                        state.castDeviceName ?: stringResource(R.string.player_cast_device),
-                    ),
-                    color = PlayerMuted,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.height(22.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                IconButton(onClick = onMuteToggle) {
-                    Icon(
-                        imageVector = if (muted) {
-                            Icons.AutoMirrored.Filled.VolumeOff
-                        } else {
-                            Icons.AutoMirrored.Filled.VolumeUp
-                        },
-                        contentDescription = stringResource(
-                            if (muted) R.string.player_cast_unmute else R.string.player_cast_mute,
-                        ),
-                        tint = Color.White,
-                    )
-                }
-                Slider(
-                    value = if (muted) 0f else volume,
-                    onValueChange = onVolumeChange,
-                    colors = SliderDefaults.colors(
-                        thumbColor = PlayerCarmine,
-                        activeTrackColor = PlayerCarmine,
-                        inactiveTrackColor = PlayerGraphite,
-                    ),
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = stringResource(R.string.player_cast_volume),
-                color = PlayerMuted,
-                style = MaterialTheme.typography.labelSmall,
-            )
-            Spacer(Modifier.height(20.dp))
-            Text(
-                text = stringResource(R.string.player_cast_hint),
-                color = PlayerMuted,
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(20.dp))
-            OutlinedButton(
-                onClick = onStopCasting,
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                Text(stringResource(R.string.player_return_to_mobile))
-            }
-        }
-    }
-}
-
-private fun formatDuration(ms: Long): String {
-    val totalSeconds = (ms / 1_000).coerceAtLeast(0L)
-    val hours = totalSeconds / 3_600
-    val minutes = (totalSeconds % 3_600) / 60
-    val seconds = totalSeconds % 60
-    return if (hours > 0) {
-        String.format("%d:%02d:%02d", hours, minutes, seconds)
-    } else {
-        String.format("%d:%02d", minutes, seconds)
-    }
-}
 
 private const val CONTROLS_HIDE_DELAY_MS = 4_000L
 private const val SEEK_STEP_MS = 10_000L
@@ -1412,148 +1111,3 @@ private fun android.content.Context.findActivity(): Activity? {
     return null
 }
 
-@Composable
-private fun PlayerStatus(state: PlayerViewModel.UiState) {
-    when {
-        state.isCasting -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(7.dp).clip(CircleShape).background(PlayerCarmine))
-            Spacer(Modifier.width(7.dp))
-            Text(
-                text = stringResource(
-                    R.string.player_casting_to,
-                    state.castDeviceName ?: stringResource(R.string.player_cast_device),
-                ),
-                color = Color.White,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        state.isLive -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(7.dp).clip(CircleShape).background(PlayerCarmine))
-            Spacer(Modifier.width(7.dp))
-            Text(
-                text = stringResource(R.string.player_live),
-                color = PlayerCarmine,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        else -> Text(
-            text = stringResource(R.string.player_on_demand),
-            color = PlayerMuted,
-            style = MaterialTheme.typography.labelMedium,
-        )
-    }
-}
-
-@Composable
-private fun ErrorOverlay(
-    message: String,
-    actionText: String,
-    onAction: () -> Unit,
-    detail: String? = null,
-) {
-    Box(
-        modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.78f)).padding(24.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Surface(
-            color = PlayerGraphite,
-            shape = RoundedCornerShape(18.dp),
-            tonalElevation = 8.dp,
-            modifier = Modifier.fillMaxWidth().widthIn(max = 460.dp),
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 28.dp, vertical = 32.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(Modifier.size(10.dp, 42.dp).clip(CircleShape).background(PlayerCarmine))
-                Spacer(Modifier.height(20.dp))
-                Text(
-                    text = stringResource(R.string.player_playback_interrupted),
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = message,
-                    color = PlayerMuted,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                detail?.takeIf { it.isNotBlank() }?.let {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = it,
-                        color = PlayerMuted,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                Spacer(Modifier.height(24.dp))
-                Button(
-                    onClick = onAction,
-                    colors = ButtonDefaults.buttonColors(containerColor = PlayerCarmine, contentColor = Color.White),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                ) {
-                    Text(actionText, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-}
-
-/** Icono del botón de descarga según el estado de la fila `downloads`. */
-@Composable
-private fun DownloadButtonContent(download: com.iptv.core.storage.entity.DownloadEntity?) {
-    when (download?.status) {
-        com.iptv.core.storage.entity.DownloadStatus.QUEUED,
-        com.iptv.core.storage.entity.DownloadStatus.DOWNLOADING,
-        -> {
-            val pct = if (download.totalBytes > 0) {
-                (download.downloadedBytes * 100 / download.totalBytes).toInt()
-            } else {
-                -1
-            }
-            Box(contentAlignment = Alignment.Center) {
-                if (pct >= 0) {
-                    CircularProgressIndicator(
-                        progress = { pct / 100f },
-                        modifier = Modifier.size(30.dp),
-                        color = PlayerCarmine,
-                        strokeWidth = 2.dp,
-                    )
-                    Text(
-                        "$pct%",
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontSize = 8.sp,
-                    )
-                } else {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(30.dp),
-                        color = PlayerCarmine,
-                        strokeWidth = 2.dp,
-                    )
-                }
-            }
-        }
-        com.iptv.core.storage.entity.DownloadStatus.DONE -> Icon(
-            imageVector = Icons.Filled.DownloadDone,
-            contentDescription = stringResource(R.string.player_downloaded),
-            tint = PlayerCarmine,
-        )
-        com.iptv.core.storage.entity.DownloadStatus.FAILED -> Icon(
-            imageVector = Icons.Filled.ErrorOutline,
-            contentDescription = stringResource(R.string.player_download_failed),
-            tint = Color.White,
-        )
-        else -> Icon(
-            imageVector = Icons.Filled.Download,
-            contentDescription = stringResource(R.string.player_download),
-            tint = Color.White,
-        )
-    }
-}

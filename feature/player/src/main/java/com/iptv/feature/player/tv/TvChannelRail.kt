@@ -48,6 +48,7 @@ import com.iptv.core.storage.entity.CategoryEntity
 import com.iptv.core.storage.entity.ChannelEntity
 import com.iptv.feature.player.R
 import com.iptv.feature.player.ui.PlayerViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 
 private val RAIL_WIDTH = 380.dp
 
@@ -57,6 +58,7 @@ private val RAIL_WIDTH = 380.dp
  * recarga la lista mostrada. El foco inicial cae en el canal en curso;
  * DPAD_UP/DOWN navegan, CENTER reproduce, LEFT/BACK cierran.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @Composable
 fun TvChannelRail(
     channels: List<ChannelEntity>,
