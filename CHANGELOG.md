@@ -5,6 +5,8 @@ Cada entrada describe el cambio orientado a usuario, no el detalle técnico.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-08
+
 ### Añadido
 - Nueva versión web para Cloudflare Pages: reproduce TV en directo desde
   listas M3U y Xtream en el navegador, con guía EPG, canales favoritos,
