@@ -29,6 +29,7 @@ import com.iptv.feature.player.R
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -117,7 +118,11 @@ class PlayerViewModel @Inject constructor(
      *  mostraría un spinner eterno en lugar de "sin canales". */
     private val _channelListLoaded = MutableStateFlow(false)
     val channelListLoaded: StateFlow<Boolean> = _channelListLoaded.asStateFlow()
-    private var channelListRequested = false
+
+    /** Fuente cuya lista muestra el rail: si el canal en curso pasa a otra
+     *  fuente (catálogo, móvil vinculado) la lista se recarga. */
+    private var channelListSourceId: Long? = null
+    private var channelListJob: Job? = null
 
     /** Filtro activo del rail de canales de TV (no afecta al orden de zap). */
     sealed interface RailFilter {
@@ -134,22 +139,33 @@ class PlayerViewModel @Inject constructor(
 
     /** Carga perezosa de la lista de canales: solo cuando el panel se abre. */
     fun requestChannelList() {
-        if (channelListRequested) return
-        // El flag sólo se sella con fuente resuelta: abrir el rail antes de
-        // que el canal cargue no debe impedir una carga posterior.
+        // La fuente sólo se sella resuelta: abrir el rail antes de que el
+        // canal cargue no debe impedir una carga posterior.
         val sourceId = _uiState.value.channel?.sourceId ?: return
-        channelListRequested = true
+        if (channelListSourceId == sourceId) return
+        val sourceChanged = channelListSourceId != null
+        channelListSourceId = sourceId
+        if (sourceChanged) {
+            // Las categorías del filtro son de la fuente anterior.
+            _railFilter.value = RailFilter.All
+            _channelListLoaded.value = false
+            _channelList.value = emptyList()
+        }
         viewModelScope.launch {
             _railCategories.value = categoryDao.visibleBySource(sourceId, Kinds.LIVE)
-            reloadChannelList(sourceId)
         }
+        channelListJob?.cancel()
+        channelListJob = viewModelScope.launch { reloadChannelList(sourceId) }
     }
 
     /** Cambia el filtro del rail y recarga la lista mostrada. */
     fun selectRailFilter(filter: RailFilter) {
         _railFilter.value = filter
-        val sourceId = _uiState.value.channel?.sourceId ?: return
-        viewModelScope.launch { reloadChannelList(sourceId) }
+        val sourceId = channelListSourceId ?: _uiState.value.channel?.sourceId ?: return
+        // Chips pulsados en ráfaga: sólo cuenta la última consulta (antes
+        // una respuesta lenta podía pisar la lista del filtro elegido).
+        channelListJob?.cancel()
+        channelListJob = viewModelScope.launch { reloadChannelList(sourceId) }
     }
 
     private suspend fun reloadChannelList(sourceId: Long) {
@@ -240,6 +256,12 @@ class PlayerViewModel @Inject constructor(
             channelDao.setFavorite(channel.id, !channel.isFavorite)
             _uiState.update {
                 it.copy(channel = channel.copy(isFavorite = !channel.isFavorite))
+            }
+            // El rail es una foto de Room: sin recargar, la estrella y el
+            // filtro Favoritos seguían mostrando el estado anterior.
+            channelListSourceId?.let { sourceId ->
+                channelListJob?.cancel()
+                channelListJob = viewModelScope.launch { reloadChannelList(sourceId) }
             }
         }
     }

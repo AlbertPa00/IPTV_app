@@ -103,6 +103,30 @@ class TvKeyRouterTest {
     }
 
     @Test
+    fun `discrete play and pause keys never toggle`() {
+        TvOverlay.values().forEach { overlay ->
+            assertEquals(
+                "overlay=$overlay",
+                TvAction.Play,
+                perform(routeTvKey(down(TvKeys.MEDIA_PLAY), ctx(overlay = overlay))),
+            )
+            assertEquals(
+                "overlay=$overlay",
+                TvAction.Pause,
+                perform(routeTvKey(down(TvKeys.MEDIA_PAUSE), ctx(overlay = overlay))),
+            )
+        }
+    }
+
+    @Test
+    fun `center over the info card opens controls`() {
+        assertEquals(
+            TvAction.OpenControls,
+            perform(routeTvKey(down(TvKeys.DPAD_CENTER), ctx(overlay = TvOverlay.INFO))),
+        )
+    }
+
+    @Test
     fun `digits produce digit action in any overlay`() {
         TvOverlay.values().forEach { overlay ->
             assertEquals(

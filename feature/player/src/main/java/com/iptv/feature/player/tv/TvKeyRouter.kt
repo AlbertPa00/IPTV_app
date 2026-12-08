@@ -72,6 +72,10 @@ sealed interface TvAction {
     data object OpenGuide : TvAction
     data object OpenMenu : TvAction
     data object TogglePlayPause : TvAction
+    /** Teclas PLAY/PAUSE discretas: no conmutan (PLAY con vídeo en marcha
+     *  no debe pausarlo). */
+    data object Play : TvAction
+    data object Pause : TvAction
     data class SeekBy(val deltaMs: Long) : TvAction
     data class ZapBy(val delta: Int) : TvAction
     data class Digit(val n: Int) : TvAction
@@ -129,8 +133,9 @@ private fun routeTvKeyDown(key: TvKey, ctx: TvInputContext): TvKeyResult {
     }
 
     return when (key.code) {
-        TvKeys.MEDIA_PLAY_PAUSE, TvKeys.MEDIA_PLAY, TvKeys.MEDIA_PAUSE ->
-            TvKeyResult.Perform(TvAction.TogglePlayPause)
+        TvKeys.MEDIA_PLAY_PAUSE -> TvKeyResult.Perform(TvAction.TogglePlayPause)
+        TvKeys.MEDIA_PLAY -> TvKeyResult.Perform(TvAction.Play)
+        TvKeys.MEDIA_PAUSE -> TvKeyResult.Perform(TvAction.Pause)
 
         TvKeys.MEDIA_REWIND -> seekOrIgnore(ctx, -SEEK_FAST_MS)
         TvKeys.MEDIA_FAST_FORWARD -> seekOrIgnore(ctx, SEEK_FAST_MS)
@@ -160,7 +165,9 @@ private fun routeTvKeyDown(key: TvKey, ctx: TvInputContext): TvKeyResult {
         )
 
         TvKeys.DPAD_CENTER, TvKeys.ENTER, TvKeys.NUMPAD_ENTER -> when (ctx.overlay) {
-            TvOverlay.NONE -> TvKeyResult.Perform(TvAction.OpenControls)
+            // INFO no es enfocable (sale tras cada zap): OK abre los controles
+            // igual que sobre el vídeo desnudo en vez de perderse.
+            TvOverlay.NONE, TvOverlay.INFO -> TvKeyResult.Perform(TvAction.OpenControls)
             TvOverlay.NUMBER_OSD -> TvKeyResult.Perform(TvAction.ConfirmDigits)
             // Con overlay enfocable el CENTER es un click: lo gestiona el
             // sistema de foco.

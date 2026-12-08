@@ -82,10 +82,18 @@ fun TvChannelRail(
     // en él (los canales pueden ser miles — scroll directo al índice).
     // Sólo la primera resolución: recolocar el foco en cada cambio de
     // canal robaría el foco al usuario mientras navega la lista.
+    // Si el canal en curso no está en la lista (filtro de otra categoría,
+    // canal abierto desde el catálogo de otra fuente…) el foco cae en el
+    // primero: antes el rail se abría sin foco y el mando no respondía.
+    val focusIndex = when {
+        currentIndex >= 0 -> currentIndex
+        channels.isNotEmpty() -> 0
+        else -> -1
+    }
     var initialFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(currentIndex) {
-        if (initialFocused || currentIndex < 0) return@LaunchedEffect
-        listState.scrollToItem(currentIndex)
+    LaunchedEffect(focusIndex) {
+        if (initialFocused || focusIndex < 0) return@LaunchedEffect
+        listState.scrollToItem(focusIndex)
         // El item recién compuesto puede tardar un frame en adjuntar su
         // focusRequester: se reintenta un par de frames antes de rendirse.
         repeat(3) {
@@ -96,6 +104,16 @@ fun TvChannelRail(
                     true
                 }.getOrDefault(false)
             }
+        }
+    }
+
+    // Al cambiar de filtro la lista nueva empieza arriba (el scroll heredado
+    // apuntaba a un índice de la lista anterior).
+    var lastFilter by remember { mutableStateOf(filter) }
+    LaunchedEffect(filter, channels) {
+        if (filter != lastFilter) {
+            lastFilter = filter
+            listState.scrollToItem(0)
         }
     }
 
@@ -184,7 +202,7 @@ fun TvChannelRail(
                             number = index + 1,
                             channel = channel,
                             focused = channel.id == currentChannelId,
-                            focusRequester = if (channel.id == currentChannelId) {
+                            focusRequester = if (index == focusIndex) {
                                 currentFocusRequester
                             } else {
                                 null

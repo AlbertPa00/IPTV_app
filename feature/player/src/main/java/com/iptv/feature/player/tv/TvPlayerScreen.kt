@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -244,6 +245,8 @@ fun TvPlayerScreen(
             }
             TvAction.OpenMenu -> overlay = TvOverlay.MENU
             TvAction.TogglePlayPause -> playPause?.onClick()
+            TvAction.Play -> player?.play()
+            TvAction.Pause -> player?.pause()
             is TvAction.SeekBy -> viewModel.seekBy(action.deltaMs)
             is TvAction.ZapBy -> {
                 viewModel.playAdjacent(action.delta)
@@ -284,14 +287,35 @@ fun TvPlayerScreen(
     // de foco). La raíz retiene el foco cuando ningún overlay lo reclama;
     // al abrirse un overlay su propio FocusRequester se lo lleva, y al
     // cerrarse éste lo recupera.
+    // INFO y el OSD numérico no tienen nada enfocable: también ahí la raíz
+    // debe tener el foco. Antes sólo se recuperaba con NONE, así que al
+    // elegir canal en el rail/guía (→ INFO) el nodo enfocado desaparecía y
+    // el mando quedaba "muerto" hasta que la tarjeta se ocultaba. Lo mismo
+    // tras cerrar la tarjeta de error o un diálogo del menú.
     val rootFocus = remember { FocusRequester() }
-    LaunchedEffect(overlay) {
-        if (overlay == TvOverlay.NONE) rootFocus.requestFocus()
+    val rootOwnsFocus = overlay == TvOverlay.NONE ||
+        overlay == TvOverlay.INFO ||
+        overlay == TvOverlay.NUMBER_OSD
+    LaunchedEffect(rootOwnsFocus, state.errorRes, menuDialog) {
+        if (rootOwnsFocus && state.errorRes == null && menuDialog == null) {
+            // Un frame de margen: el nodo de la raíz puede no estar
+            // adjunto todavía en la primera composición.
+            withFrameNanos { }
+            runCatching { rootFocus.requestFocus() }
+        }
     }
+
+    // Teclas cuyo DOWN se consumió aquí: su UP se consume también, decida lo
+    // que decida el router con el overlay ya cambiado. Sin esto el OK que
+    // abre los controles llegaba en UP al botón play/pausa recién enfocado
+    // (pausa fantasma), y el UP de una flecha consumida movía el foco.
+    val consumedDowns = remember { mutableSetOf<Int>() }
 
     // Auto-ocultado: los controles se repliegan pasado el delay desde la
     // última tecla; la tarjeta info desaparece sola; el OSD confirma solo.
-    LaunchedEffect(overlay) {
+    // isPlaying en la clave: si la cuenta venció en pausa, al reanudar se
+    // rearma (antes la barra quedaba fija para siempre).
+    LaunchedEffect(overlay, overlay == TvOverlay.CONTROLS && isPlaying) {
         val hideMs = when (overlay) {
             TvOverlay.CONTROLS -> CONTROLS_HIDE_DELAY_MS
             TvOverlay.INFO -> INFO_HIDE_DELAY_MS
@@ -332,38 +356,42 @@ fun TvPlayerScreen(
             .focusRequester(rootFocus)
             .focusable()
             .onPreviewKeyEvent { event ->
+                val keyCode = event.nativeKeyEvent.keyCode
+                if (event.type == KeyEventType.KeyUp) {
+                    // El UP sigue al DOWN: consumido sí y sólo si su DOWN lo fue.
+                    return@onPreviewKeyEvent consumedDowns.remove(keyCode)
+                }
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                // Un DOWN nuevo implica que el UP anterior ya pasó (quizá por
+                // otra ventana, p. ej. un diálogo): sin restos de él.
+                if (event.nativeKeyEvent.repeatCount == 0) consumedDowns -= keyCode
                 // Con un diálogo modal o tarjeta de error abierta, las flechas
                 // son suyas: evita que el router las consuma o zapee.
                 if (menuDialog != null || state.errorRes != null) return@onPreviewKeyEvent false
-                if (event.type == KeyEventType.KeyDown) {
-                    interactions.value = System.currentTimeMillis()
-                }
+                interactions.value = System.currentTimeMillis()
                 // BACK nunca se consume aquí: si el view path lo toma en
                 // DOWN y navegamos fuera, su KEY_UP cae al dispatcher con
                 // la pantalla en transición y cierra la app (visto en
                 // emulador). Toda la tecla va al OnBackPressedDispatcher —
                 // ver el BackHandler más abajo con la misma semántica.
-                if (event.nativeKeyEvent.keyCode ==
-                    android.view.KeyEvent.KEYCODE_BACK
-                ) {
+                if (keyCode == android.view.KeyEvent.KEYCODE_BACK) {
                     return@onPreviewKeyEvent false
                 }
                 val tvKey = TvKey(
-                    code = event.nativeKeyEvent.keyCode,
-                    action = if (event.type == KeyEventType.KeyDown) {
-                        TvKeyAction.DOWN
-                    } else {
-                        TvKeyAction.UP
-                    },
+                    code = keyCode,
+                    action = TvKeyAction.DOWN,
                     repeat = event.nativeKeyEvent.repeatCount,
                 )
                 when (val result = routeTvKey(tvKey, ctx)) {
                     is TvKeyResult.Perform -> {
-                        interactions.value = System.currentTimeMillis()
+                        consumedDowns += keyCode
                         handleAction(result.action)
                         true
                     }
-                    TvKeyResult.Consume -> true
+                    TvKeyResult.Consume -> {
+                        consumedDowns += keyCode
+                        true
+                    }
                     TvKeyResult.Ignore -> false
                 }
             },
@@ -475,8 +503,16 @@ fun TvPlayerScreen(
             modifier = Modifier.align(Alignment.BottomStart).tvSafeArea(),
         ) {
             TvInfoCard(
-                number = channelList.indexOfFirst { it.id == state.channel?.id }
-                    .takeIf { it >= 0 }?.plus(1),
+                // Misma numeración que resuelve la entrada por dígitos: la del
+                // rail si ya cargó, si no el orden de zap (antes sin rail
+                // abierto la tarjeta nunca mostraba número).
+                number = state.channel?.id?.let { id ->
+                    if (railLoaded) {
+                        channelList.indexOfFirst { it.id == id }
+                    } else {
+                        channelOrder.indexOf(id)
+                    }
+                }?.takeIf { it >= 0 }?.plus(1),
                 name = state.channel?.name.orEmpty(),
                 logoUrl = state.channel?.logoUrl,
                 isLive = state.isLive,

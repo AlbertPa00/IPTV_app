@@ -79,6 +79,20 @@ Cada entrada describe el cambio orientado a usuario, no el detalle técnico.
   no duplica peticiones al abrirse, oculta la pestaña incompleta de Series y
   acepta teclado URL/hostname en conexión manual y contraseña visible al
   añadir fuente.
+- Reproductor de TV: pulsar OK para mostrar los controles ya no pausa el
+  vídeo; el mando deja de quedarse sin respuesta unos segundos tras elegir
+  canal en la lista o la guía, tras teclear un número, reintentar o cerrar
+  un diálogo; OK sobre la tarjeta de canal abre los controles; las teclas
+  Play y Pausa del mando ya no conmutan; y la barra de controles vuelve a
+  ocultarse sola tras reanudar desde pausa.
+- La lista de canales y la guía de TV siempre abren con una fila
+  seleccionada aunque el canal en curso no esté en ellas; la lista refleja
+  al momento los favoritos y el cambio de fuente, vuelve arriba al cambiar
+  de filtro y la tarjeta de canal muestra el número sin abrir antes la
+  lista.
+- El menú del reproductor de TV se desplaza en pantallas pequeñas («Salir»
+  y el temporizador quedaban fuera), y los campos de texto en TV abren con
+  el foco en el campo y confirman con la tecla «Hecho» del teclado.
 
 ## [2.0.0] - 2026-11-09
 

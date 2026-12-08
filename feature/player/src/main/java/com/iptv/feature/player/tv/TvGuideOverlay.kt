@@ -67,10 +67,17 @@ fun TvGuideOverlay(
     val currentFocusRequester = remember { FocusRequester() }
 
     // Mismo patrón que el rail: el foco inicial cae en el canal en curso.
+    // Sin el canal en curso en la guía (VOD, canal sin EPG) el foco cae en la
+    // primera fila: antes el panel se abría sin foco.
+    val focusIndex = when {
+        currentIndex >= 0 -> currentIndex
+        rows.isNotEmpty() -> 0
+        else -> -1
+    }
     var initialFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(currentIndex) {
-        if (initialFocused || currentIndex < 0) return@LaunchedEffect
-        listState.scrollToItem(currentIndex)
+    LaunchedEffect(focusIndex) {
+        if (initialFocused || focusIndex < 0) return@LaunchedEffect
+        listState.scrollToItem(focusIndex)
         repeat(3) {
             if (!initialFocused) {
                 withFrameNanos { }
@@ -116,10 +123,10 @@ fun TvGuideOverlay(
                     itemsIndexed(
                         items = rows,
                         key = { _, row -> row.channelId },
-                    ) { _, row ->
+                    ) { index, row ->
                         GuideRowItem(
                             row = row,
-                            focusRequester = if (row.channelId == currentChannelId) {
+                            focusRequester = if (index == focusIndex) {
                                 currentFocusRequester
                             } else {
                                 null

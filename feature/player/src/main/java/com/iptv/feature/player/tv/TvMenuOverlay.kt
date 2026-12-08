@@ -1,6 +1,8 @@
 package com.iptv.feature.player.tv
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -69,7 +71,9 @@ fun TvMenuOverlay(
         shape = RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp),
         modifier = modifier.fillMaxHeight().width(MENU_WIDTH),
     ) {
-        Column(Modifier.padding(vertical = 16.dp)) {
+        // Con scroll: en TV de 720p con escala grande las 8 entradas no caben
+        // y "Temporizador"/"Salir" quedaban fuera de pantalla e inalcanzables.
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
             Text(
                 text = channelName,
                 color = Color.White,
