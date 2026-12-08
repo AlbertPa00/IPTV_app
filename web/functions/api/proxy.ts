@@ -6,7 +6,7 @@ import {
   validateUpstreamUrl,
 } from '../_proxyHelpers';
 
-interface Env {
+export interface ProxyEnv {
   PROXY_ENABLED?: string;
   ALLOWED_ORIGINS?: string;
 }
@@ -56,8 +56,7 @@ async function readBoundedText(body: ReadableStream<Uint8Array> | null, maxBytes
   return new TextDecoder('utf-8').decode(merged);
 }
 
-export const onRequest: PagesFunction<Env> = async (context) => {
-  const { request, env } = context;
+export async function handleProxyRequest(request: Request, env: ProxyEnv): Promise<Response> {
   const reqUrl = new URL(request.url);
   const originAllowed = isSameOriginOrAllowed(request, reqUrl, env.ALLOWED_ORIGINS);
   const cors = corsHeaders(request, originAllowed);
@@ -215,4 +214,7 @@ export const onRequest: PagesFunction<Env> = async (context) => {
       headers: { 'Content-Type': 'application/json', ...cors },
     });
   }
-};
+}
+
+export const onRequest: PagesFunction<ProxyEnv> = (context) =>
+  handleProxyRequest(context.request, context.env);

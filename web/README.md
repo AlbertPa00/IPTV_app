@@ -10,16 +10,36 @@ Focused client-side IPTV web player built for **Cloudflare Pages**, matching Cer
 - **Resilient Multi-Engine Player**: Persistent singleton `PlaybackSession` (audio/video continues in the mini-player while browsing), `hls.js` + lazy-loaded `mpegts.js` & `dashjs`, buffer profiles (`Auto` / `Low` / `High`), stall watchdog, exponential backoff reconnect, track selector, aspect ratio toggle, sleep timer, PiP, Media Session API, and keyboard/TV hotkeys (`↑/↓` zap, `0-9` direct channel number, `←` channel rail, `→`/`i` programme info, `r` recall, `a` aspect, `f` fullscreen, `p` PiP).
 - **Cloudflare Pages Proxy (`functions/api/proxy.ts`)**: Optional hardened edge proxy so real-world `http://` or non-CORS IPTV lists play directly from the HTTPS web page, with SSRF protection, same-origin checks, and HLS manifest rewriting.
 
-## Cloudflare Pages Setup
+## Cloudflare Deployment
+
+### Workers (git-connected, current setup)
+
+`wrangler.jsonc` ships an explicit Worker config: static `dist/` assets plus
+`worker/index.ts`, which serves the SPA and routes `/api/*` to the same proxy
+logic as the Pages Function (`functions/api/proxy.ts`). This bypasses
+wrangler's framework autoconfig, so no Vite version requirement applies.
+
+1. Create a Cloudflare Worker connected to this repository.
+2. Configure build settings:
+   - **Root directory**: `web`
+   - **Build command**: `npm ci && npm run build`
+   - **Deploy command**: `npx wrangler deploy`
+   - The Worker name in `wrangler.jsonc` (`iptv-app`) must match the project name.
+
+### Pages (alternative)
 
 1. Create a Cloudflare Pages project connected to this repository.
 2. Configure build settings:
    - **Root directory**: `web`
    - **Build command**: `npm ci && npm run build`
    - **Build output directory**: `dist`
-3. Optional environment variables (Pages → Settings → Environment variables):
-   - `PROXY_ENABLED`: defaults to enabled (`"true"`). Set to `"false"` to run strictly static/direct-only.
-   - `ALLOWED_ORIGINS`: optional comma-separated list of extra allowed origins (same-origin requests are always allowed).
+3. The `functions/` directory deploys automatically as Pages Functions
+   (`/api/proxy`); `worker/` and `wrangler.jsonc` are ignored by Pages.
+
+### Environment variables (either target)
+
+- `PROXY_ENABLED`: defaults to enabled (`"true"`). Set to `"false"` to run strictly static/direct-only.
+- `ALLOWED_ORIGINS`: optional comma-separated list of extra allowed origins (same-origin requests are always allowed).
 
 ## Local Development
 
