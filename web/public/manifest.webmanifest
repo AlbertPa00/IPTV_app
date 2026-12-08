@@ -1,0 +1,17 @@
+{
+  "name": "CeroCast",
+  "short_name": "CeroCast",
+  "description": "IPTV player for M3U, Xtream Codes, and XMLTV EPG",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#08090B",
+  "theme_color": "#08090B",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

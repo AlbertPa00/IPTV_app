@@ -6,6 +6,9 @@ Cada entrada describe el cambio orientado a usuario, no el detalle técnico.
 ## [Unreleased]
 
 ### Añadido
+- Nueva versión web para Cloudflare Pages: reproduce TV en directo desde
+  listas M3U y Xtream en el navegador, con guía EPG, canales favoritos,
+  almacenamiento local y proxy edge opcional para streams HTTP o sin CORS.
 - Las teclas de medios del mando funcionan en toda la app en TV: ⏯
   pausa/reanuda y CH± cambia de canal desde el catálogo, la guía o los
   ajustes — antes sólo respondían dentro del reproductor, así que pausar

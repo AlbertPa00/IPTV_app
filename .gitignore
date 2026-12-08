@@ -86,3 +86,8 @@ Thumbs.db
 
 # Fichero fantasma de un `> nul` lanzado desde Git Bash.
 /nul
+
+# Web app (Cloudflare Pages)
+web/node_modules/
+web/dist/
+web/.wrangler/

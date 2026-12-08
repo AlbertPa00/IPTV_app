@@ -1,4 +1,4 @@
-name: android-ci
+name: ci
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   pull_request:
 
 jobs:
-  build:
+  android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,3 +25,26 @@ jobs:
       # sigue validando R8/minify/shrinkResources, que es lo que se rompe.
       - name: Release bundle (R8 smoke test)
         run: ./gradlew :app:bundleRelease --stacktrace
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck app
+        run: npm run typecheck
+      - name: Typecheck Pages Functions
+        run: npm run typecheck:functions
+      - name: Unit tests
+        run: npm run test
+      - name: Production build
+        run: npm run build

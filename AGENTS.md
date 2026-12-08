@@ -2,7 +2,7 @@
 
 ## Arquitectura
 
-La aplicación usa Vertical Slice Architecture como monolito modular.
+La aplicación Android usa Vertical Slice Architecture como monolito modular.
 
 - `:app`: composition root, navegación y ensamblado del APK.
 - `:feature:source`: alta M3U/Xtream y gestión de fuentes.
@@ -22,24 +22,24 @@ La aplicación usa Vertical Slice Architecture como monolito modular.
 - `:feature:tvlink`: vinculación móvil ↔ TV en LAN (socket NDJSON propio,
   NSD, PIN, mando, catálogo remoto, handoff, servicio foreground).
 - `:core:*`: infraestructura compartida sin lógica de negocio.
+- `web/`: versión web independiente en React/TypeScript para Cloudflare Pages;
+  almacenamiento local en IndexedDB, parsers M3U/XMLTV propios, reproductor
+  HLS/MPEG-TS/DASH y Functions en `web/functions` para el proxy opcional.
 
-Un feature no debe depender de otro feature. Los slices nuevos se integran desde `:app`.
+Un feature Android no debe depender de otro feature Android. Los slices nuevos se integran desde `:app`.
 
 ## Entorno
 
-- JDK 17+ (el `java` por defecto del sistema es JRE 8 y rompe el build;
-  usar `JAVA_HOME=C:\Users\alpal\.jdks\openjdk-19.0.2`).
+- JDK 17+ configurado en `JAVA_HOME` (un JRE 8 por defecto rompe el build).
 - Android SDK API 37 y Build Tools 36.0.0 (AGP 9.5, Gradle Wrapper 9.8.2).
 - AGP 9 lleva Kotlin integrado: NO se aplica el plugin
   `org.jetbrains.kotlin.android` en los módulos. La versión de Kotlin la
   fija el catálogo (plugins compose/serialization, hoy 2.4.21 + KSP 2.3.13).
-- SDK local de Windows: `C:\Users\alpal\AppData\Local\Android\Sdk`.
-- `ANDROID_HOME` y `ANDROID_SDK_ROOT` están configurados como variables del usuario.
-
-Si el SDK no se detecta en una terminal ya abierta, reiniciarla o crear `local.properties` (no se versiona):
+- Configurar `ANDROID_HOME`/`ANDROID_SDK_ROOT` o crear `local.properties`
+  (no se versiona) con la ruta local del SDK:
 
 ```properties
-sdk.dir=C:\\Users\\alpal\\AppData\\Local\\Android\\Sdk
+sdk.dir=C:\\ruta\\local\\Android\\Sdk
 ```
 
 ## Verificación
@@ -57,6 +57,17 @@ En Linux/macOS:
 ```bash
 ./gradlew testDebugUnitTest
 ./gradlew :app:assembleDebug
+```
+
+Web:
+
+```bash
+cd web
+npm ci
+npm run typecheck
+npm run typecheck:functions
+npm run test
+npm run build
 ```
 
 Los mismos comandos se ejecutan en `.github/workflows/ci.yml`.
