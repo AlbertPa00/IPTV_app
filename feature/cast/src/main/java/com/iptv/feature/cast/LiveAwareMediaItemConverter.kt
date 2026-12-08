@@ -60,6 +60,11 @@ class LiveAwareMediaItemConverter : MediaItemConverter {
 
         info.contentUrl?.let { builder.setContentUrl(it) }
         info.customData?.let { builder.setCustomData(it) }
+        // Las pistas declaradas (MediaTracks) y su estilo sobreviven a la
+        // reconstrucción del MediaInfo — sin esto el receptor no podría
+        // activar subtítulos ni el emisor enumerarlas.
+        info.mediaTracks?.takeIf { it.isNotEmpty() }?.let { builder.setMediaTracks(it) }
+        info.textTrackStyle?.let { builder.setTextTrackStyle(it) }
 
         val title = mediaItem.mediaMetadata.title?.toString()
         if (title != null) {

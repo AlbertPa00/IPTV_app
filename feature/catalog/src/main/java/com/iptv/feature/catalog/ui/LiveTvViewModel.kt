@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Locale
 
 /**
  * Sección TV en directo: lista de canales paginada con favoritos, grupos,
@@ -180,7 +181,7 @@ class LiveTvViewModel @Inject constructor(
 
     // El texto de búsqueda se debilita para no reconstruir el Pager a cada
     // pulsación; el resto de filtros (favoritos, grupo) aplican al instante.
-    private val debouncedQuery = _filters.map { it.query }
+    private val debouncedQuery = _filters.map { it.query.trim() }
         .distinctUntilChanged()
         .debounce { if (it.isBlank()) 0L else 300L }
 
@@ -207,9 +208,10 @@ class LiveTvViewModel @Inject constructor(
      */
     val programmeResults: StateFlow<List<ProgrammeHit>> = combine(
         activeSource,
-        _filters,
+        _filters.map { it.copy(query = "") }.distinctUntilChanged(),
         debouncedQuery,
     ) { s, f, q -> Triple(s, f, q) }
+        .distinctUntilChanged()
         .flatMapLatest { (source, filters, query) ->
             val match = query.toFtsMatch()
             if (source == null || match.isBlank()) {
@@ -252,7 +254,7 @@ class LiveTvViewModel @Inject constructor(
             }
         }
         return toProgrammeHits(programmes, channels)
-            .let { hits -> if (scoped) hits.filter { it.channelCount > 0 } else hits }
+            .filter { it.channelCount > 0 }
             .take(PROGRAMME_SEARCH_LIMIT)
     }
 
@@ -331,8 +333,21 @@ class LiveTvViewModel @Inject constructor(
             }
         }
 
+    init {
+        viewModelScope.launch {
+            sourceDao.observeActive().map { it?.id }.distinctUntilChanged().drop(1).collect {
+                _filters.value = Filters()
+            }
+        }
+    }
+
     fun selectAll() {
         _filters.update { it.copy(favoritesOnly = false, categoryId = null, language = null, query = "") }
+    }
+
+    /** Limpia filtros de ámbito sin borrar el texto de búsqueda en curso. */
+    fun clearScopeKeepingQuery() {
+        _filters.update { it.copy(favoritesOnly = false, categoryId = null, language = null) }
     }
 
     fun selectFavorites() {
@@ -369,6 +384,11 @@ class LiveTvViewModel @Inject constructor(
     /** Oculta el canal en catálogo, búsqueda y guía (reversible en Ajustes). */
     fun hideChannel(channel: ChannelEntity) {
         viewModelScope.launch { channelDao.setHidden(channel.id, true) }
+    }
+
+    /** Restaura un canal ocultado (acción Deshacer). */
+    fun unhideChannel(channelId: Long) {
+        viewModelScope.launch { channelDao.setHidden(channelId, false) }
     }
 
     /** Renombra la copia del usuario; la EPG sigue casando por el proveedor. */
@@ -441,12 +461,13 @@ internal fun toProgrammeHits(
     programmes: List<ProgrammeEntity>,
     channels: List<ChannelEntity>,
 ): List<LiveTvViewModel.ProgrammeHit> {
-    val byTvgId = channels.filter { !it.tvgId.isNullOrBlank() }.associateBy { it.tvgId }
+    val byTvgId = channels.filter { !it.tvgId.isNullOrBlank() }
+        .associateBy { it.tvgId!!.lowercase(Locale.ROOT) }
     val byName = channels.associateBy { it.providerNameNorm }
     return programmes.groupBy { it.title to it.startUtc }
         .map { (key, group) ->
             val emitting = group.mapNotNull { p ->
-                byTvgId[p.channelKey] ?: byName[p.channelNameNorm]
+                byTvgId[p.channelKey.lowercase(Locale.ROOT)] ?: byName[p.channelNameNorm]
             }.distinctBy(ChannelEntity::id)
             val best = emitting.firstOrNull()
             val first = group.first()

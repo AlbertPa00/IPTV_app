@@ -38,6 +38,8 @@ import com.iptv.feature.tvlink.keepalive.TvLinkService
 import com.iptv.feature.tvlink.wire.seekWhenReady
 import com.iptv.feature.tvlink.wire.toDto
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.security.SecureRandom
 import java.util.concurrent.CopyOnWriteArrayList
@@ -52,7 +54,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -98,6 +102,9 @@ internal class TvLinkServerImpl @Inject constructor(
     private val _status = MutableStateFlow(TvLinkHostStatus())
     override val status = _status.asStateFlow()
 
+    private val _openPlayerRequests = MutableSharedFlow<Long>(extraBufferCapacity = 4)
+    override val openPlayerRequests = _openPlayerRequests.asSharedFlow()
+
     private val deviceId by lazy { prefs.tvLinkDeviceId() }
     private val deviceName by lazy { Build.MODEL ?: "IPTV" }
 
@@ -136,7 +143,15 @@ internal class TvLinkServerImpl @Inject constructor(
         prefs.setTvLinkPairedClients(
             prefs.tvLinkPairedClients().filterNot { it.startsWith("$clientId|") }.toSet(),
         )
-        conns.filter { it.deviceId == clientId }.forEach { it.socket.close() }
+        val targets = conns.filter { it.deviceId == clientId }
+        if (targets.isNotEmpty()) {
+            scope.launch {
+                targets.forEach { conn ->
+                    conn.socket.send(LinkMsg.AuthFail(AuthFailReason.REJECTED))
+                    conn.socket.close()
+                }
+            }
+        }
         refreshClients()
     }
 
@@ -155,7 +170,9 @@ internal class TvLinkServerImpl @Inject constructor(
             }
         serverSocket = socket
         registerNsd(socket.localPort)
-        _status.update { it.copy(running = true, port = socket.localPort) }
+        _status.update {
+            it.copy(running = true, port = socket.localPort, hostIp = findLocalIpv4())
+        }
         refreshClients()
         // Proceso protegido en segundo plano mientras el enlace escuche.
         TvLinkService.start(context)
@@ -204,9 +221,19 @@ internal class TvLinkServerImpl @Inject constructor(
         conns.clear()
         runCatching { serverSocket?.close() }
         serverSocket = null
-        _status.update { it.copy(running = false, port = 0, clients = emptyList()) }
+        _status.update { it.copy(running = false, port = 0, hostIp = null, clients = emptyList()) }
         TvLinkService.stop(context)
     }
+
+    private fun findLocalIpv4(): String? = runCatching {
+        NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+            .asSequence()
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList().asSequence() }
+            .filterIsInstance<Inet4Address>()
+            .firstOrNull { !it.isLoopbackAddress && it.isSiteLocalAddress }
+            ?.hostAddress
+    }.getOrNull()
 
     // -- Registro NSD -----------------------------------------------------------
 
@@ -305,6 +332,7 @@ internal class TvLinkServerImpl @Inject constructor(
                     Log.w(TAG, "PLAY sin canal local para id=${cmd.channelId}")
                 } else {
                     playback.play(local.id)
+                    _openPlayerRequests.tryEmit(local.id)
                     if (cmd.positionMs > 0) {
                         scope.launch { seekWhenReady(playback, cmd.positionMs) }
                     }
@@ -346,6 +374,9 @@ internal class TvLinkServerImpl @Inject constructor(
                         channelName = name,
                     ),
                 )
+                withContext(Dispatchers.Main) {
+                    playback.player.value?.pause()
+                }
             }
 
             // -- Catálogo remoto ---------------------------------------------------
@@ -393,7 +424,11 @@ internal class TvLinkServerImpl @Inject constructor(
     private suspend fun serveCatalogPage(conn: ClientConn, cmd: LinkMsg.Cmd) {
         val kind = cmd.kind ?: Kinds.LIVE
         val (group, uncat) = groupFilter(cmd.group)
-        val query = cmd.query?.takeIf { it.isNotBlank() }?.let(TextNormalizer::searchKey)
+        val query = cmd.query?.takeIf { it.isNotBlank() }
+            ?.let(TextNormalizer::searchKey)
+            ?.replace("\\", "\\\\")
+            ?.replace("%", "\\%")
+            ?.replace("_", "\\_")
         val limit = cmd.limit.coerceIn(1, MAX_REMOTE_PAGE)
         val sid = sourceDao.findActive()?.id
         val items = sid?.let {

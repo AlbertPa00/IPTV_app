@@ -25,4 +25,7 @@ interface DownloadController {
 
     /** Borra todas las descargas: cancela trabajos, ficheros y filas. */
     suspend fun removeAll()
+
+    /** Reaplica restricciones de red (p. ej. Wi-Fi) a las descargas en cola. */
+    suspend fun reapplyConstraints() = Unit
 }

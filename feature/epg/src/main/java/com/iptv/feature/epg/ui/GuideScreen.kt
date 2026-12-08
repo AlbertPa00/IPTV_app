@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -37,6 +36,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -52,8 +52,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.paging.LoadState
+import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.compose.itemKey
 import com.iptv.core.designsystem.components.IptvAsyncImage
+import com.iptv.core.designsystem.tv.LocalIsTv
 import com.iptv.core.designsystem.tv.tvFocusAffordance
+import com.iptv.core.storage.dao.GuideChannelRow
 import com.iptv.core.storage.dao.GuideRow
 import com.iptv.core.storage.dao.GuideSort
 import com.iptv.feature.epg.R
@@ -71,17 +76,29 @@ private val GuideTrack: Color @Composable get() = MaterialTheme.colorScheme.seco
 @Composable
 fun GuideScreen(
     onChannelClick: (Long) -> Unit,
+    active: Boolean = true,
     viewModel: GuideViewModel = hiltViewModel(),
 ) {
-    val rows by viewModel.guide.collectAsStateWithLifecycle()
+    val content = viewModel.channels.collectAsLazyPagingItems()
+    // Con la pestaña oculta no se suscribe la guía: su WhileSubscribed corta
+    // y la consulta periódica queda en pausa en segundo plano.
+    val guideByChannel by if (active) {
+        viewModel.guideByChannel.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(emptyMap<Long, GuideRow>()) }
+    }
     val sync by viewModel.syncState.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val syncing = sync is EpgSyncState.Progress
-    // Tic cada 30 s para que las barras de "ahora" avancen entre recomposiciones.
-    val now by produceState(System.currentTimeMillis()) {
-        while (true) {
-            delay(30_000)
-            value = System.currentTimeMillis()
+    // Tic cada 30 s para que las barras de "ahora" avancen; como State el
+    // tic sólo redibuja la barra de progreso (lectura en draw), sin
+    // recomponer filas. En pestaña oculta descansa.
+    val now = produceState(System.currentTimeMillis(), active) {
+        if (active) {
+            while (true) {
+                delay(30_000)
+                value = System.currentTimeMillis()
+            }
         }
     }
 
@@ -115,7 +132,11 @@ fun GuideScreen(
         when {
             syncing -> SyncProgress((sync as EpgSyncState.Progress).imported)
             sync is EpgSyncState.Failed -> StatusMessage(errorText((sync as EpgSyncState.Failed).reason), viewModel::sync)
-            rows.isEmpty() -> StatusMessage(
+            content.loadState.refresh is LoadState.Loading &&
+                content.itemCount == 0 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = GuideAccent)
+                }
+            content.itemCount == 0 -> StatusMessage(
                 stringResource(if (filter.favoritesOnly) R.string.epg_empty_favorites else R.string.epg_empty),
                 // Con el filtro de favoritos la causa no es la EPG sino que
                 // no hay favoritos (con guía): la acción es "mostrar todos",
@@ -127,7 +148,14 @@ fun GuideScreen(
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(rows, key = { it.channelId }) { row -> GuideChannel(row, onChannelClick, now) }
+                items(
+                    count = content.itemCount,
+                    key = content.itemKey { it.id },
+                ) { index ->
+                    content[index]?.let { channel ->
+                        GuideChannel(channel, guideByChannel[channel.id], onChannelClick, now)
+                    }
+                }
             }
         }
     }
@@ -238,38 +266,49 @@ private fun StatusMessage(
 }
 
 @Composable
-private fun GuideChannel(row: GuideRow, onClick: (Long) -> Unit, now: Long) {
-    val currentStart = row.currentStartUtc
-    val currentEnd = row.currentEndUtc
-    val nextTitle = row.nextTitle
-    val progress = if (currentStart != null && currentEnd != null) {
-        ((now - currentStart).toFloat() / (currentEnd - currentStart).toFloat()).coerceIn(0f, 1f)
-    } else 0f
+private fun GuideChannel(
+    channel: GuideChannelRow,
+    guide: GuideRow?,
+    onClick: (Long) -> Unit,
+    now: State<Long>,
+) {
+    val currentStart = guide?.currentStartUtc
+    val currentEnd = guide?.currentEndUtc
+    val nextTitle = guide?.nextTitle
     Card(
         colors = CardDefaults.cardColors(containerColor = GuideCard),
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth()
             .tvFocusAffordance(shape = RoundedCornerShape(14.dp), focusedScale = 1.02f)
-            .clickable { onClick(row.channelId) },
+            .clickable { onClick(channel.id) },
     ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (row.channelLogoUrl != null) {
-                IptvAsyncImage(row.channelLogoUrl, contentDescription = null, modifier = Modifier.size(52.dp), animated = true)
+            if (channel.logoUrl != null) {
+                IptvAsyncImage(channel.logoUrl, contentDescription = null, modifier = Modifier.size(52.dp), animated = !LocalIsTv.current)
             } else {
                 Icon(Icons.Filled.Tv, contentDescription = null, tint = GuideMuted, modifier = Modifier.size(52.dp))
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(row.channelName, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(row.currentTitle ?: stringResource(R.string.epg_no_current), color = GuideAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(channel.name, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(guide?.currentTitle ?: stringResource(R.string.epg_no_current), color = GuideAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (currentStart != null && currentEnd != null) {
                     Text("${formatTime(currentStart)} – ${formatTime(currentEnd)}", color = GuideMuted, style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(5.dp))
-                    LinearProgressIndicator(progress = { progress }, color = GuideAccent, trackColor = GuideTrack, modifier = Modifier.fillMaxWidth().height(3.dp))
+                    // Lectura en draw: el tic de 30 s redibuja sin recomponer la fila.
+                    LinearProgressIndicator(
+                        progress = {
+                            ((now.value - currentStart).toFloat() / (currentEnd - currentStart).toFloat())
+                                .coerceIn(0f, 1f)
+                        },
+                        color = GuideAccent,
+                        trackColor = GuideTrack,
+                        modifier = Modifier.fillMaxWidth().height(3.dp),
+                    )
                 }
                 if (nextTitle != null) {
                     Spacer(Modifier.height(6.dp))
-                    Text(stringResource(R.string.epg_next, row.nextStartUtc?.let(::formatTime).orEmpty(), nextTitle), color = GuideMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.epg_next, guide?.nextStartUtc?.let(::formatTime).orEmpty(), nextTitle), color = GuideMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -293,4 +332,8 @@ private fun errorText(reason: EpgSyncState.Reason): String = stringResource(
     }
 )
 
-private fun formatTime(timestamp: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(timestamp))
+// DateFormat no es thread-safe pero sí caro de construir: se cachea una
+// instancia — todas las llamadas corren en el hilo de composición.
+private val timeFormat = DateFormat.getTimeInstance(DateFormat.SHORT)
+
+private fun formatTime(timestamp: Long): String = timeFormat.format(Date(timestamp))

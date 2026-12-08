@@ -57,7 +57,9 @@ class FfmpegHlsSession(
                 append("-reconnect_delay_max 5 ")
                 append("-i ").appendArg(targetUrl).append(' ')
                 if (transcodeAudio) {
-                    append("-c:v copy -c:a aac -b:a 128k ")
+                    // 128k sonaba a lata en fuentes AC3/5.1; 192k sigue
+                    // siendo liviano pero ya no se percibe degradado.
+                    append("-c:v copy -c:a aac -b:a 192k ")
                 } else {
                     append("-c copy ")
                 }

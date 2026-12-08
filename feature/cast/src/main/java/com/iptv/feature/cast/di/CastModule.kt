@@ -6,15 +6,17 @@ import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
 
 @Module
 @InstallIn(SingletonComponent::class)
 internal abstract class CastModule {
     /**
-     * Sin scope: cada consumidor (p. ej. el ViewModel del player) recibe su
-     * propia instancia ligada a su ciclo de vida vía attach/detach. La sesión
-     * Cast y el proxy siguen siendo de proceso en los runtimes objeto.
+     * Singleton de proceso compartido entre `PlaybackSessionImpl` y los
+     * ViewModels de UI para que el estado Cast, el backdrop y los controles
+     * de volumen reflejen siempre la misma sesión.
      */
     @Binds
+    @Singleton
     abstract fun bindCastController(impl: CastPlaybackController): CastController
 }

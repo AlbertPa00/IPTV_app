@@ -41,6 +41,8 @@ data class TvLinkHostStatus(
     val running: Boolean = false,
     /** Puerto real del socket (se anuncia por NSD; visible para alta manual). */
     val port: Int = 0,
+    /** IPv4 local en la LAN (para mostrar/copiar en alta manual). */
+    val hostIp: String? = null,
     /** PIN efímero visible para vincular; null cuando no hay pairing abierto. */
     val pairingPin: String? = null,
     val clients: List<LinkedClient> = emptyList(),
@@ -49,6 +51,9 @@ data class TvLinkHostStatus(
 /** Lado "dispositivo controlado". Un singleton de proceso. */
 interface TvLinkHost {
     val status: StateFlow<TvLinkHostStatus>
+
+    /** Emite el channelId cuando un cliente remoto ordena reproducir en la TV. */
+    val openPlayerRequests: Flow<Long>
 
     /** Activa/desactiva el servidor de control (persistido). */
     fun setEnabled(enabled: Boolean)

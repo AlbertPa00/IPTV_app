@@ -3,9 +3,11 @@ package com.iptv.feature.player.ui
 import android.Manifest
 import android.app.Activity
 import android.app.PictureInPictureParams
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.graphics.Rect
@@ -104,6 +106,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import com.iptv.core.common.playback.PlaybackErrorKind
 import com.iptv.core.designsystem.components.ConfirmDeleteDialog
 import com.iptv.core.designsystem.components.LoadingState
 import com.iptv.core.storage.entity.DownloadEntity
@@ -158,7 +161,14 @@ fun PlayerScreen(
     var resizeMode by remember { mutableStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var sleepDialogVisible by remember { mutableStateOf(false) }
     var gestureHud by remember { mutableStateOf<GestureHud?>(null) }
+    var aspectHudRes by remember { mutableStateOf<Int?>(null) }
+    var aspectHudJob by remember { mutableStateOf<Job?>(null) }
     var overflowVisible by remember { mutableStateOf(false) }
+    var interactionTick by remember { mutableIntStateOf(0) }
+    fun bumpControls() {
+        controlsVisible = true
+        interactionTick++
+    }
     val isLandscape =
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
@@ -250,20 +260,33 @@ fun PlayerScreen(
         val controller = window?.let { WindowInsetsControllerCompat(it, it.decorView) }
         if (fullscreen) {
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             controller?.hide(WindowInsetsCompat.Type.systemBars())
             controller?.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         } else {
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             controller?.show(WindowInsetsCompat.Type.systemBars())
         }
         onDispose {
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             controller?.show(WindowInsetsCompat.Type.systemBars())
         }
+    }
+
+    // Mantener pantalla encendida mientras haya vídeo reproduciéndose (en
+    // vertical y horizontal); al pausar (incluido el temporizador) se libera.
+    DisposableEffect(activity, isPlaying) {
+        val window = activity?.window
+        if (isPlaying) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+
+    LaunchedEffect(playbackState) {
+        if (playbackState == Player.STATE_ENDED) controlsVisible = true
     }
 
     // Girar a horizontal entra en pantalla completa solo (estilo YouTube);
@@ -320,15 +343,39 @@ fun PlayerScreen(
     }
 
     // Auto-ocultado de controles mientras se reproduce (como en cualquier
-    // reproductor moderno); pausado, al arrastrar la barra, con la lista de
-    // canales abierta o con TalkBack activo permanecen visibles.
+    // reproductor moderno); pausado, al arrastrar la barra, con menús/diálogos
+    // o lista de canales abiertos o con TalkBack activo permanecen visibles.
     LaunchedEffect(
         controlsVisible, isPlaying, fullscreen,
-        scrubFraction == null, channelListVisible, touchExploration,
+        scrubFraction == null, channelListVisible,
+        overflowVisible, tracksDialogVisible, sleepDialogVisible,
+        touchExploration, interactionTick,
     ) {
-        if (controlsVisible && isPlaying && scrubFraction == null && !channelListVisible && !touchExploration) {
+        if (controlsVisible && isPlaying && scrubFraction == null &&
+            !channelListVisible && !overflowVisible &&
+            !tracksDialogVisible && !sleepDialogVisible && !touchExploration
+        ) {
             delay(CONTROLS_HIDE_DELAY_MS)
             controlsVisible = false
+        }
+    }
+
+    fun cycleAspectMode() {
+        bumpControls()
+        resizeMode = when (resizeMode) {
+            AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+            AspectRatioFrameLayout.RESIZE_MODE_FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        }
+        aspectHudRes = when (resizeMode) {
+            AspectRatioFrameLayout.RESIZE_MODE_FILL -> R.string.player_aspect_fill
+            AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> R.string.player_aspect_zoom
+            else -> R.string.player_aspect_fit
+        }
+        aspectHudJob?.cancel()
+        aspectHudJob = hudScope.launch {
+            delay(GESTURE_HUD_MS)
+            aspectHudRes = null
         }
     }
 
@@ -353,6 +400,9 @@ fun PlayerScreen(
                 view.player = player
                 view.resizeMode = resizeMode
             },
+            onRelease = { view ->
+                view.player = null
+            },
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -370,11 +420,9 @@ fun PlayerScreen(
                         val isDoubleTap = now - lastTapAt <= ViewConfiguration.getDoubleTapTimeout()
                         lastTapAt = now
                         if (isDoubleTap && !state.isLive) {
-                            controlsVisible = true
+                            bumpControls()
                             val delta = if (offset.x < size.width / 2f) -SEEK_STEP_MS else SEEK_STEP_MS
-                            player?.let {
-                                it.seekTo((it.currentPosition + delta).coerceIn(0L, durationMs))
-                            }
+                            viewModel.seekBy(delta)
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             seekHud = SeekHud(
                                 text = if (delta < 0) "-10 s" else "+10 s",
@@ -469,6 +517,25 @@ fun PlayerScreen(
                         style = MaterialTheme.typography.titleMedium,
                     )
                 }
+            }
+        }
+
+        // Confirmación breve del modo de aspecto al ciclar Ajustar/Rellenar/Zoom.
+        aspectHudRes?.let { res ->
+            Surface(
+                color = Color.Black.copy(alpha = 0.7f),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 64.dp),
+            ) {
+                Text(
+                    text = stringResource(res),
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                )
             }
         }
 
@@ -616,7 +683,7 @@ fun PlayerScreen(
                         }
                         IconButton(
                             onClick = {
-                                controlsVisible = true
+                                bumpControls()
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 viewModel.toggleFavorite()
                             },
@@ -638,7 +705,7 @@ fun PlayerScreen(
                         Spacer(Modifier.width(4.dp))
                         IconButton(
                             onClick = {
-                                controlsVisible = true
+                                bumpControls()
                                 sleepDialogVisible = true
                             },
                             modifier = Modifier.size(48.dp).clip(CircleShape)
@@ -664,7 +731,7 @@ fun PlayerScreen(
                             if (state.isLive && hasChannelList) {
                                 IconButton(
                                     onClick = {
-                                        controlsVisible = true
+                                        bumpControls()
                                         channelListVisible = !channelListVisible
                                     },
                                     modifier = Modifier.size(48.dp).clip(CircleShape)
@@ -678,27 +745,27 @@ fun PlayerScreen(
                                 }
                                 Spacer(Modifier.width(4.dp))
                             }
+                            IconButton(
+                                onClick = {
+                                    bumpControls()
+                                    tracksDialogVisible = true
+                                },
+                                modifier = Modifier.size(48.dp).clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.45f)),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Subtitles,
+                                    contentDescription = stringResource(R.string.player_tracks),
+                                    tint = Color.White,
+                                )
+                            }
+                            Spacer(Modifier.width(4.dp))
                             if (!state.isCasting) {
-                                IconButton(
-                                    onClick = {
-                                        controlsVisible = true
-                                        tracksDialogVisible = true
-                                    },
-                                    modifier = Modifier.size(48.dp).clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.45f)),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Subtitles,
-                                        contentDescription = stringResource(R.string.player_tracks),
-                                        tint = Color.White,
-                                    )
-                                }
-                                Spacer(Modifier.width(4.dp))
                                 // Descargar para ver sin conexión (sólo VOD).
                                 if (!state.isLive) {
                                     IconButton(
                                         onClick = {
-                                            controlsVisible = true
+                                            bumpControls()
                                             val d = download
                                             if (d?.status == DownloadStatus.DONE) {
                                                 pendingDelete = d
@@ -714,16 +781,7 @@ fun PlayerScreen(
                                     Spacer(Modifier.width(4.dp))
                                 }
                                 IconButton(
-                                    onClick = {
-                                        controlsVisible = true
-                                        resizeMode = when (resizeMode) {
-                                            AspectRatioFrameLayout.RESIZE_MODE_FIT ->
-                                                AspectRatioFrameLayout.RESIZE_MODE_FILL
-                                            AspectRatioFrameLayout.RESIZE_MODE_FILL ->
-                                                AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                            else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                        }
-                                    },
+                                    onClick = ::cycleAspectMode,
                                     modifier = Modifier.size(48.dp).clip(CircleShape)
                                         .background(Color.Black.copy(alpha = 0.45f)),
                                 ) {
@@ -759,7 +817,7 @@ fun PlayerScreen(
                             Box {
                                 IconButton(
                                     onClick = {
-                                        controlsVisible = true
+                                        bumpControls()
                                         overflowVisible = true
                                     },
                                     modifier = Modifier.size(48.dp).clip(CircleShape)
@@ -783,32 +841,34 @@ fun PlayerScreen(
                                             },
                                             onClick = {
                                                 overflowVisible = false
-                                                controlsVisible = true
+                                                bumpControls()
                                                 channelListVisible = !channelListVisible
                                             },
                                         )
                                     }
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.player_tracks)) },
+                                        leadingIcon = {
+                                            Icon(Icons.Filled.Subtitles, contentDescription = null)
+                                        },
+                                        onClick = {
+                                            overflowVisible = false
+                                            bumpControls()
+                                            tracksDialogVisible = true
+                                        },
+                                    )
                                     if (!state.isCasting) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.player_tracks)) },
-                                            leadingIcon = {
-                                                Icon(Icons.Filled.Subtitles, contentDescription = null)
-                                            },
-                                            onClick = {
-                                                overflowVisible = false
-                                                controlsVisible = true
-                                                tracksDialogVisible = true
-                                            },
-                                        )
                                         if (!state.isLive) {
                                             DropdownMenuItem(
                                                 text = {
                                                     Text(
                                                         stringResource(
-                                                            if (download?.status == DownloadStatus.DONE) {
-                                                                R.string.player_downloaded
-                                                            } else {
-                                                                R.string.player_download
+                                                            when (download?.status) {
+                                                                DownloadStatus.DONE -> R.string.player_downloaded
+                                                                DownloadStatus.QUEUED,
+                                                                DownloadStatus.DOWNLOADING -> R.string.player_download_cancel
+                                                                DownloadStatus.FAILED -> R.string.player_download_failed
+                                                                else -> R.string.player_download
                                                             },
                                                         ),
                                                     )
@@ -821,7 +881,7 @@ fun PlayerScreen(
                                                 },
                                                 onClick = {
                                                     overflowVisible = false
-                                                    controlsVisible = true
+                                                    bumpControls()
                                                     val d = download
                                                     if (d?.status == DownloadStatus.DONE) {
                                                         pendingDelete = d
@@ -838,14 +898,7 @@ fun PlayerScreen(
                                             },
                                             onClick = {
                                                 overflowVisible = false
-                                                controlsVisible = true
-                                                resizeMode = when (resizeMode) {
-                                                    AspectRatioFrameLayout.RESIZE_MODE_FIT ->
-                                                        AspectRatioFrameLayout.RESIZE_MODE_FILL
-                                                    AspectRatioFrameLayout.RESIZE_MODE_FILL ->
-                                                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                                    else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                                }
+                                                cycleAspectMode()
                                             },
                                         )
                                         DropdownMenuItem(
@@ -887,7 +940,7 @@ fun PlayerScreen(
                         if (state.isLive) {
                             IconButton(
                                 onClick = {
-                                    controlsVisible = true
+                                    bumpControls()
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     viewModel.playAdjacent(-1)
                                 },
@@ -905,10 +958,8 @@ fun PlayerScreen(
                         } else {
                             IconButton(
                                 onClick = {
-                                    controlsVisible = true
-                                    player?.let {
-                                        it.seekTo((it.currentPosition - SEEK_STEP_MS).coerceAtLeast(0L))
-                                    }
+                                    bumpControls()
+                                    viewModel.seekBy(-SEEK_STEP_MS)
                                 },
                                 modifier = Modifier.size(56.dp).clip(CircleShape)
                                     .background(Color.Black.copy(alpha = 0.5f)),
@@ -929,7 +980,17 @@ fun PlayerScreen(
                         } else {
                             IconButton(
                                 onClick = {
-                                    player?.let { if (it.isPlaying) it.pause() else it.play() }
+                                    bumpControls()
+                                    player?.let {
+                                        if (it.playbackState == Player.STATE_ENDED) {
+                                            it.seekTo(0L)
+                                            it.play()
+                                        } else if (it.isPlaying) {
+                                            it.pause()
+                                        } else {
+                                            it.play()
+                                        }
+                                    }
                                 },
                                 modifier = Modifier.size(72.dp).clip(CircleShape)
                                     .background(Color.Black.copy(alpha = 0.5f)),
@@ -948,7 +1009,7 @@ fun PlayerScreen(
                         if (state.isLive) {
                             IconButton(
                                 onClick = {
-                                    controlsVisible = true
+                                    bumpControls()
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     viewModel.playAdjacent(1)
                                 },
@@ -965,10 +1026,8 @@ fun PlayerScreen(
                         } else {
                             IconButton(
                                 onClick = {
-                                    controlsVisible = true
-                                    player?.let {
-                                        it.seekTo((it.currentPosition + SEEK_STEP_MS).coerceIn(0L, durationMs))
-                                    }
+                                    bumpControls()
+                                    viewModel.seekBy(SEEK_STEP_MS)
                                 },
                                 modifier = Modifier.size(56.dp).clip(CircleShape)
                                     .background(Color.Black.copy(alpha = 0.5f)),
@@ -1026,7 +1085,19 @@ fun PlayerScreen(
             }
         }
 
-        // Lista lateral de canales: zapping sin salir del reproductor.
+        // Scrim + lista lateral de canales: zapping sin salir del reproductor.
+        AnimatedVisibility(
+            visible = channelListVisible && state.isLive && !isInPipMode,
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable { channelListVisible = false },
+            )
+        }
         AnimatedVisibility(
             visible = channelListVisible && state.isLive && !isInPipMode,
             enter = slideInHorizontally { it } + fadeIn(),
@@ -1036,8 +1107,10 @@ fun PlayerScreen(
             ChannelListPanel(
                 channels = channelList,
                 currentId = state.channel?.id,
-                onSelect = viewModel::playChannel,
-                onClose = { channelListVisible = false },
+                onSelect = { id ->
+                    channelListVisible = false
+                    viewModel.playChannel(id)
+                },
             )
         }
 
@@ -1071,6 +1144,9 @@ fun PlayerScreen(
             @Suppress("UNUSED_EXPRESSION") dl
         }
 
+        val externalUrl = state.channel?.streamUrl
+        val canOpenExternal = (state.errorKind == PlaybackErrorKind.CODEC ||
+            state.errorKind == PlaybackErrorKind.FORMAT) && !externalUrl.isNullOrBlank()
         when {
             state.channel == null && state.errorRes == null -> LoadingState()
             state.errorRes != null -> ErrorOverlay(
@@ -1082,6 +1158,17 @@ fun PlayerScreen(
                     stringResource(R.string.player_retry)
                 },
                 onAction = if (state.showReturnToMobile) viewModel::returnToMobile else viewModel::retry,
+                onOpenExternal = if (canOpenExternal) {
+                    {
+                        runCatching {
+                            val intent = Intent(Intent.ACTION_VIEW)
+                                .setDataAndType(Uri.parse(externalUrl), "video/*")
+                            context.startActivity(Intent.createChooser(intent, null))
+                        }
+                    }
+                } else {
+                    null
+                },
             )
         }
     }

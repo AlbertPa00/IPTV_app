@@ -77,6 +77,7 @@ class TvLinkViewModel @Inject constructor(
         val now = playback.nowPlaying.value ?: return
         val position = if (now.isLive) null else playback.player.value?.currentPosition
         remote.value?.play(now.channelId, position)
+        playback.player.value?.pause()
     }
 
     /** Handoff TV → este dispositivo (la navegación llega vía handoffApplied). */
@@ -107,7 +108,8 @@ class TvLinkViewModel @Inject constructor(
                             } else {
                                 session.addXtreamSource(
                                     s.name,
-                                    s.port?.let { "$host:$it" } ?: host,
+                                    s.url?.takeIf { it.isNotBlank() }
+                                        ?: (s.port?.let { "$host:$it" } ?: host),
                                     user,
                                     pass,
                                 )

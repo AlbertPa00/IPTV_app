@@ -13,10 +13,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
@@ -31,6 +33,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,15 +56,22 @@ internal fun ChannelListPanel(
     channels: List<ChannelEntity>,
     currentId: Long?,
     onSelect: (Long) -> Unit,
-    onClose: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
+    val listState = rememberLazyListState()
+    val currentIndex = channels.indexOfFirst { it.id == currentId }
+    LaunchedEffect(currentIndex) {
+        if (currentIndex >= 0) listState.scrollToItem(currentIndex)
+    }
     Surface(
         color = Color(0xF20F1014),
-        modifier = Modifier.fillMaxHeight().width(340.dp)
-            .clickable(enabled = true, onClick = onClose),
+        modifier = Modifier.fillMaxHeight().width(340.dp),
     ) {
-        LazyColumn(contentPadding = PaddingValues(vertical = 12.dp)) {
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(vertical = 12.dp),
+            modifier = Modifier.statusBarsPadding(),
+        ) {
             items(channels, key = { it.id }) { channel ->
                 val isCurrent = channel.id == currentId
                 Row(

@@ -34,8 +34,8 @@ android {
         applicationId = "app.cerocast.iptv"
         minSdk = 26
         targetSdk = 37
-        versionCode = 5
-        versionName = "1.3.0"
+        versionCode = 6
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -108,6 +108,11 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.hilt.lifecycle.viewmodel.compose)
+
+    // La mini-barra "sonando ahora" de la shell de TV observa el Player de
+    // PlaybackSession: media3-common no viaja transitivamente desde los
+    // features (es `implementation` allí a propósito).
+    implementation(libs.media3.common)
 
     implementation(libs.androidx.work)
     implementation(libs.androidx.hilt.work)

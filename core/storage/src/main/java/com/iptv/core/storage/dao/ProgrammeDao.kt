@@ -1,5 +1,6 @@
 package com.iptv.core.storage.dao
 
+import androidx.paging.PagingSource
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -94,9 +95,9 @@ interface ProgrammeDao {
         """
         SELECT * FROM programmes
         WHERE sourceId = :sourceId
-          AND (channelKey = :channelKey OR channelNameNorm = :channelNameNorm)
+          AND (LOWER(channelKey) = LOWER(:channelKey) OR channelNameNorm = :channelNameNorm)
           AND startUtc <= :atUtc AND endUtc > :atUtc
-        ORDER BY (channelKey = :channelKey) DESC, startUtc DESC LIMIT 1
+        ORDER BY (LOWER(channelKey) = LOWER(:channelKey)) DESC, startUtc DESC LIMIT 1
         """
     )
     fun observeCurrentForChannel(
@@ -110,9 +111,9 @@ interface ProgrammeDao {
         """
         SELECT * FROM programmes
         WHERE sourceId = :sourceId
-          AND (channelKey = :channelKey OR channelNameNorm = :channelNameNorm)
+          AND (LOWER(channelKey) = LOWER(:channelKey) OR channelNameNorm = :channelNameNorm)
           AND startUtc > :atUtc
-        ORDER BY (channelKey = :channelKey) DESC, startUtc LIMIT 1
+        ORDER BY (LOWER(channelKey) = LOWER(:channelKey)) DESC, startUtc LIMIT 1
         """
     )
     fun observeNextForChannel(
@@ -138,6 +139,31 @@ interface ProgrammeDao {
         """
     )
     suspend fun guideChannels(sourceId: Long, favoritesOnly: Boolean, sort: String): List<GuideChannelRow>
+
+    /**
+     * Variante paginada de [guideChannels] para la guía en pantalla: la
+     * primera página pinta sin esperar al recorrido completo de canales.
+     */
+    @Query(
+        """
+        SELECT c.id AS id, c.name AS name, c.logoUrl AS logoUrl,
+               c.tvgId AS tvgId, c.providerNameNorm AS nameNorm
+        FROM channels c
+        WHERE c.sourceId = :sourceId AND c.kind = 'LIVE' AND c.hidden = 0
+          AND (c.categoryId IS NULL OR c.categoryId NOT IN
+              (SELECT id FROM categories WHERE isLocked = 1 OR hidden = 1))
+          AND (:favoritesOnly = 0 OR c.isFavorite = 1)
+        ORDER BY
+          CASE WHEN :sort = 'NAME' THEN c.nameNorm END,
+          CASE WHEN :sort = 'FAVORITES' THEN c.isFavorite END DESC,
+          c.sortOrder, c.name
+        """
+    )
+    fun guideChannelsPaged(
+        sourceId: Long,
+        favoritesOnly: Boolean,
+        sort: String,
+    ): PagingSource<Int, GuideChannelRow>
 
     @Query(
         """
@@ -227,19 +253,22 @@ interface ProgrammeDao {
         val curByKey = HashMap<String, ProgrammeEntity>(current.size)
         val curByName = HashMap<String, ProgrammeEntity>(current.size)
         for (p in current) {
-            curByKey.merge(p.channelKey, p) { a, b -> if (b.startUtc >= a.startUtc) b else a }
+            curByKey.merge(p.channelKey.lowercase(java.util.Locale.ROOT), p) { a, b ->
+                if (b.startUtc >= a.startUtc) b else a
+            }
             curByName.merge(p.channelNameNorm, p) { a, b -> if (b.startUtc >= a.startUtc) b else a }
         }
         val nextByKey = HashMap<String, GuideNextRow>(next.size)
         val nextByName = HashMap<String, GuideNextRow>(next.size)
         for (n in next) {
-            nextByKey[n.channelKey] = n
+            nextByKey[n.channelKey.lowercase(java.util.Locale.ROOT)] = n
             nextByName[n.channelNameNorm] = n
         }
 
         return channels.mapNotNull { c ->
-            val cur = c.tvgId?.let(curByKey::get) ?: curByName[c.nameNorm]
-            val nxt = c.tvgId?.let(nextByKey::get) ?: nextByName[c.nameNorm]
+            val keyNorm = c.tvgId?.lowercase(java.util.Locale.ROOT)
+            val cur = keyNorm?.let(curByKey::get) ?: curByName[c.nameNorm]
+            val nxt = keyNorm?.let(nextByKey::get) ?: nextByName[c.nameNorm]
             if (cur == null && nxt == null) {
                 null
             } else {

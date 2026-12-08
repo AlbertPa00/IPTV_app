@@ -191,12 +191,21 @@ private fun DownloadRow(
                     tint = MutedText,
                 )
             }
-            failed -> IconButton(onClick = onRetry) {
-                Icon(
-                    Icons.Filled.Refresh,
-                    contentDescription = stringResource(R.string.catalog_menu_download_retry),
-                    tint = MaterialTheme.colorScheme.error,
-                )
+            failed -> {
+                IconButton(onClick = onRetry) {
+                    Icon(
+                        Icons.Filled.Refresh,
+                        contentDescription = stringResource(R.string.catalog_menu_download_retry),
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                }
+                IconButton(onClick = onCancel) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.catalog_menu_download_delete),
+                        tint = MutedText,
+                    )
+                }
             }
             else -> IconButton(onClick = onCancel) {
                 Icon(

@@ -29,6 +29,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -171,6 +172,7 @@ internal fun ErrorOverlay(
     actionText: String,
     onAction: () -> Unit,
     detail: String? = null,
+    onOpenExternal: (() -> Unit)? = null,
 ) {
     Box(
         modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.78f)).padding(24.dp),
@@ -217,6 +219,16 @@ internal fun ErrorOverlay(
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                 ) {
                     Text(actionText, fontWeight = FontWeight.Bold)
+                }
+                if (onOpenExternal != null) {
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onOpenExternal,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                    ) {
+                        Text(stringResource(R.string.player_open_external))
+                    }
                 }
             }
         }

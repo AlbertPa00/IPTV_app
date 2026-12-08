@@ -377,6 +377,7 @@ internal class TvLinkClientImpl @Inject constructor(
             (_remote.value as? RemoteSessionImpl)?.dispose()
             _remote.value = null
             if (!wantConnected) break
+            _connection.value = TvLinkConnectionState(TvLinkConnection.CONNECTING, name)
             delay(backoff)
             backoff = (backoff * 2).coerceAtMost(MAX_BACKOFF_MS)
         }
@@ -637,7 +638,7 @@ private class RemoteSessionImpl(
             } else {
                 cur.items + p.items.map { it.toDomain() }
             }
-            cur.copy(items = merged, total = p.total, loading = !p.done)
+            cur.copy(items = merged, total = p.total, loading = false)
         }
     }
 

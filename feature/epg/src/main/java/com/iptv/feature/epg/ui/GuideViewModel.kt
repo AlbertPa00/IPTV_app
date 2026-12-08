@@ -2,7 +2,12 @@ package com.iptv.feature.epg.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
+import androidx.paging.PagingData
+import androidx.paging.cachedIn
 import com.iptv.core.common.prefs.AppPreferences
+import com.iptv.core.storage.dao.GuideChannelRow
 import com.iptv.core.storage.dao.GuideRow
 import com.iptv.core.storage.dao.GuideSort
 import com.iptv.core.storage.dao.ProgrammeDao
@@ -20,6 +25,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -56,31 +62,87 @@ class GuideViewModel @Inject constructor(
             sort = sort?.let { runCatching { GuideSort.valueOf(it) }.getOrNull() }
                 ?: GuideSort.PROVIDER,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GuideFilter())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, Long.MAX_VALUE), GuideFilter())
 
-    val guide: StateFlow<List<GuideRow>> = combine(
+    private data class GuidePagingKey(
+        val sourceId: Long,
+        val favoritesOnly: Boolean,
+        val sort: GuideSort,
+    )
+
+    private val pagingFlows = LinkedHashMap<GuidePagingKey, Flow<PagingData<GuideChannelRow>>>()
+
+    private fun pagingFlow(key: GuidePagingKey): Flow<PagingData<GuideChannelRow>> {
+        while (pagingFlows.size >= 8) {
+            pagingFlows.remove(pagingFlows.keys.first())
+        }
+        return pagingFlows.getOrPut(key) {
+            Pager(
+                PagingConfig(pageSize = 40, initialLoadSize = 80),
+            ) {
+                programmeDao.guideChannelsPaged(
+                    key.sourceId,
+                    key.favoritesOnly,
+                    key.sort.name,
+                )
+            }.flow.cachedIn(viewModelScope)
+        }
+    }
+
+    /**
+     * Canales de la guía paginados: la primera página pinta sin esperar al
+     * recorrido completo (antes una única consulta materializaba la lista
+     * entera — latencia de primer frame en fuentes grandes).
+     */
+    val channels: Flow<PagingData<GuideChannelRow>> = combine(
         sourceDao.observeActive(),
         filter,
     ) { source, f -> source to f }
         .distinctUntilChanged()
         .flatMapLatest { (source, f) ->
             if (source == null) {
-                flowOf(emptyList())
+                emptyFlow()
             } else {
                 programmeDao.observeHasProgrammes(source.id)
                     .distinctUntilChanged()
                     .flatMapLatest { has ->
-                        if (!has) flowOf(emptyList()) else guideRows(source.id, f)
+                        if (!has) {
+                            flowOf(PagingData.empty())
+                        } else {
+                            pagingFlow(GuidePagingKey(source.id, f.favoritesOnly, f.sort))
+                        }
                     }
             }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Programa en curso/siguiente por canal, para componer cada fila sin consulta propia. */
+    val guideByChannel: StateFlow<Map<Long, GuideRow>> = sourceDao.observeActive()
+        .distinctUntilChanged()
+        .flatMapLatest { source ->
+            if (source == null) {
+                flowOf(emptyMap())
+            } else {
+                programmeDao.observeHasProgrammes(source.id)
+                    .distinctUntilChanged()
+                    .flatMapLatest { has ->
+                        if (!has) flowOf(emptyMap()) else guideMap(source.id)
+                    }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, Long.MAX_VALUE), emptyMap())
 
     // Orígenes para los que ya se disparó la descarga automática: una vez por
     // fuente y sesión (un fallo no debe reintentar en bucle al recomponer).
     private val autoSyncedSources = mutableSetOf<Long>()
 
     init {
+        viewModelScope.launch {
+            sourceDao.observeActive()
+                .map { it?.id }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { syncState.value = null }
+        }
         // Si la guía está vacía al entrar en la pestaña (o tras abrir la app
         // sin datos EPG), la descarga arranca sola en segundo plano — el
         // usuario no debería tener que pulsar "Sincronizar" a mano.
@@ -107,11 +169,11 @@ class GuideViewModel @Inject constructor(
      * reescribe (importación EPG, detectada por la marca de agua). Sin sondeo
      * fijo: la pantalla anima el progreso con su propio reloj.
      */
-    private fun guideRows(sourceId: Long, f: GuideFilter): Flow<List<GuideRow>> = flow {
+    private fun guideMap(sourceId: Long): Flow<Map<Long, GuideRow>> = flow {
         while (currentCoroutineContext().isActive) {
             val now = System.currentTimeMillis()
-            val rows = programmeDao.guideSnapshot(sourceId, now, f.favoritesOnly, f.sort)
-            emit(rows)
+            val rows = programmeDao.guideSnapshot(sourceId, now)
+            emit(rows.associateBy(GuideRow::channelId))
             val wakeIn = rows.asSequence()
                 .flatMap { sequenceOf(it.currentEndUtc, it.nextStartUtc) }
                 .filterNotNull()

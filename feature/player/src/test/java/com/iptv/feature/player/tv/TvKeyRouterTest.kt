@@ -67,9 +67,21 @@ class TvKeyRouterTest {
     }
 
     @Test
-    fun `left opens rail and right opens info`() {
+    fun `left opens rail and right opens info in live`() {
         assertEquals(TvAction.OpenRail, perform(routeTvKey(down(TvKeys.DPAD_LEFT), ctx())))
         assertEquals(TvAction.OpenInfo, perform(routeTvKey(down(TvKeys.DPAD_RIGHT), ctx())))
+    }
+
+    @Test
+    fun `left and right seek in vod`() {
+        assertEquals(
+            TvAction.SeekBy(-10_000L),
+            perform(routeTvKey(down(TvKeys.DPAD_LEFT), ctx(isLive = false))),
+        )
+        assertEquals(
+            TvAction.SeekBy(10_000L),
+            perform(routeTvKey(down(TvKeys.DPAD_RIGHT), ctx(isLive = false))),
+        )
     }
 
     @Test
@@ -140,10 +152,14 @@ class TvKeyRouterTest {
     }
 
     @Test
-    fun `left closes the rail, up down navigate it`() {
+    fun `arrows are ignored inside the rail so filter chips and items navigate`() {
         assertEquals(
-            TvAction.CloseOverlay,
-            perform(routeTvKey(down(TvKeys.DPAD_LEFT), ctx(overlay = TvOverlay.RAIL))),
+            TvKeyResult.Ignore,
+            routeTvKey(down(TvKeys.DPAD_LEFT), ctx(overlay = TvOverlay.RAIL)),
+        )
+        assertEquals(
+            TvKeyResult.Ignore,
+            routeTvKey(down(TvKeys.DPAD_RIGHT), ctx(overlay = TvOverlay.RAIL)),
         )
         assertEquals(
             TvKeyResult.Ignore,

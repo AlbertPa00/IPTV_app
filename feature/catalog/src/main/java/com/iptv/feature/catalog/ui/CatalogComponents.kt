@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.iptv.core.designsystem.tv.LocalIsTv
+import com.iptv.core.designsystem.tv.TvSearchField
 import com.iptv.core.designsystem.tv.tvFocusAffordance
 import com.iptv.feature.catalog.R
 
@@ -143,6 +144,17 @@ private fun CatalogSearchField(
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // En TV el campo crudo abría el IME al recibir el foco del mando: la
+    // fila consciente del factor lo aplaza a un diálogo que se abre con OK.
+    if (LocalIsTv.current) {
+        TvSearchField(
+            value = query,
+            onValueChange = onQueryChange,
+            hint = searchHint,
+            modifier = modifier.heightIn(min = 52.dp),
+        )
+        return
+    }
     val keyboardController = LocalSoftwareKeyboardController.current
     OutlinedTextField(
         value = query,

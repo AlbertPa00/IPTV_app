@@ -40,6 +40,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,7 +50,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
@@ -59,14 +60,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
-import androidx.media3.ui.compose.PlayerSurface
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import androidx.media3.ui.compose.state.PlayerStateObserver
 import androidx.media3.ui.compose.state.rememberPlayPauseButtonState
 import com.iptv.core.designsystem.components.IptvAsyncImage
+import com.iptv.core.designsystem.tv.tvFocusAffordance
 import com.iptv.core.designsystem.tv.tvSafeArea
 import com.iptv.feature.player.R
 import com.iptv.feature.player.ui.PlayerViewModel
@@ -112,6 +116,7 @@ fun TvPlayerScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val player by viewModel.player.collectAsStateWithLifecycle()
     val channelList by viewModel.channelList.collectAsStateWithLifecycle()
+    val channelOrder by viewModel.channelOrder.collectAsStateWithLifecycle()
     val hasChannelList by viewModel.hasChannelList.collectAsStateWithLifecycle()
     val nowNext by viewModel.nowNext.collectAsStateWithLifecycle()
     val guideRows by viewModel.guideRows.collectAsStateWithLifecycle()
@@ -124,6 +129,15 @@ fun TvPlayerScreen(
     // con PlayerStateObserver, la primitiva sobre la que se construyen
     // todos los remember*State de la librería.
     var isBuffering by remember { mutableStateOf(false) }
+    var isPlaying by remember(player) { mutableStateOf(player?.isPlaying == true) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+        }
+        isPlaying = player?.isPlaying == true
+        player?.addListener(listener)
+        onDispose { player?.removeListener(listener) }
+    }
     LaunchedEffect(player) {
         val p = player
         if (p == null) {
@@ -135,6 +149,28 @@ fun TvPlayerScreen(
         }.observe()
     }
 
+    // Posición, búfer y duración para la línea temporal del modo VOD
+    // (mismo sondeo que la versión táctil; en directo no aplica).
+    var positionMs by remember { mutableLongStateOf(0L) }
+    var durationMs by remember { mutableLongStateOf(0L) }
+    var bufferedMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(player, state.isLive) {
+        while (true) {
+            if (!state.isLive) {
+                positionMs = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+                bufferedMs = player?.bufferedPosition?.coerceAtLeast(0L) ?: 0L
+                val d = player?.duration ?: 0L
+                durationMs = if (d > 0) d else 0L
+            }
+            delay(500)
+        }
+    }
+
+    // Relación de aspecto como en la pantalla táctil: FIT → FILL → ZOOM.
+    var resizeMode by remember {
+        mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT)
+    }
+
     var overlay by remember { mutableStateOf(TvOverlay.NONE) }
     var osdDigits by remember { mutableStateOf("") }
     var menuDialog by remember { mutableStateOf<TvMenuDialog?>(null) }
@@ -143,8 +179,6 @@ fun TvPlayerScreen(
     // LaunchedEffect recomponía la pantalla entera por pulsación — jank
     // al mantener una flecha sobre la superficie de vídeo.
     val interactions = remember { MutableStateFlow(System.currentTimeMillis()) }
-    // Un panel enfocable no se auto-oculta mientras algo dentro lo tenga.
-    var overlayFocused by remember { mutableStateOf(false) }
 
     // Canal elegido en el catálogo: llega por savedStateHandle al volver a
     // este destino y se consume una sola vez (se borra para no releerlo).
@@ -160,28 +194,40 @@ fun TvPlayerScreen(
 
     val activity = LocalContext.current.findActivity()
 
-    // En TV no hay "salir del fullscreen": la pantalla no se apaga mientras
-    // haya reproducción en curso.
-    DisposableEffect(activity) {
+    // En TV la pantalla sólo se mantiene encendida mientras hay vídeo reproduciéndose;
+    // al pausar (p. ej. por el temporizador de apagado) permite el reposo.
+    DisposableEffect(activity, isPlaying) {
         val window = activity?.window
-        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (isPlaying) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
         onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
     fun confirmDigits() {
         val n = osdDigits.toIntOrNull() ?: 0
         osdDigits = ""
-        val target = channelList.getOrNull(n - 1) ?: return
-        viewModel.playChannel(target.id)
+        // La lista del rail (puede venir filtrada y es la numeración que el
+        // usuario vio) manda cuando ya cargó; si nunca se abrió, se resuelve
+        // contra el orden de proveedor — siempre presente en directo.
+        val target = if (railLoaded) {
+            channelList.getOrNull(n - 1)?.id
+        } else {
+            channelOrder.getOrNull(n - 1)
+        }
+        if (target == null) {
+            overlay = TvOverlay.NONE
+            return
+        }
+        viewModel.playChannel(target)
         overlay = TvOverlay.INFO
     }
 
     fun handleAction(action: TvAction) {
         when (action) {
-            TvAction.OpenControls -> {
-                overlayFocused = false
-                overlay = TvOverlay.CONTROLS
-            }
+            TvAction.OpenControls -> overlay = TvOverlay.CONTROLS
             TvAction.CloseOverlay -> {
                 overlay = TvOverlay.NONE
                 osdDigits = ""
@@ -261,9 +307,9 @@ fun TvPlayerScreen(
                 ?: break
         }
         when (overlay) {
-            // Con un botón enfocado la barra no desaparece bajo el foco del
-            // usuario: se repliega al perderlo o con BACK.
-            TvOverlay.CONTROLS -> if (!overlayFocused) overlay = TvOverlay.NONE
+            // Al pulsar cualquier tecla se reinicia el contador; cuando deja de
+            // usarse el mando (y sigue reproduciendo), la barra se repliega sola.
+            TvOverlay.CONTROLS -> if (isPlaying) overlay = TvOverlay.NONE
             TvOverlay.INFO -> if (overlay == TvOverlay.INFO) overlay = TvOverlay.NONE
             TvOverlay.NUMBER_OSD -> if (overlay == TvOverlay.NUMBER_OSD) confirmDigits()
             else -> Unit
@@ -286,10 +332,12 @@ fun TvPlayerScreen(
             .focusRequester(rootFocus)
             .focusable()
             .onPreviewKeyEvent { event ->
-                // Con un diálogo modal abierto (pistas, sleep timer…) las
-                // flechas son suyas: sin este guardia, overlay==NONE las
-                // ruteaba a zapping y el diálogo no se podía navegar.
-                if (menuDialog != null) return@onPreviewKeyEvent false
+                // Con un diálogo modal o tarjeta de error abierta, las flechas
+                // son suyas: evita que el router las consuma o zapee.
+                if (menuDialog != null || state.errorRes != null) return@onPreviewKeyEvent false
+                if (event.type == KeyEventType.KeyDown) {
+                    interactions.value = System.currentTimeMillis()
+                }
                 // BACK nunca se consume aquí: si el view path lo toma en
                 // DOWN y navegamos fuera, su KEY_UP cae al dispatcher con
                 // la pantalla en transición y cierra la app (visto en
@@ -320,8 +368,24 @@ fun TvPlayerScreen(
                 }
             },
     ) {
-        PlayerSurface(
-            player = player,
+        // PlayerView (no PlayerSurface): AspectRatioFrameLayout da los
+        // modos de ajuste del menú y su SubtitleView renderiza las pistas
+        // de texto — PlayerSurface no pinta subtítulos en absoluto.
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                }
+            },
+            update = { view ->
+                view.player = player
+                view.resizeMode = resizeMode
+            },
+            onRelease = { view ->
+                view.player = null
+            },
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -450,6 +514,7 @@ fun TvPlayerScreen(
                 currentChannelId = state.channel?.id,
                 loaded = railLoaded,
                 onFilterPick = viewModel::selectRailFilter,
+                onClose = { handleAction(TvAction.CloseOverlay) },
                 onPick = { id ->
                     viewModel.playChannel(id)
                     overlay = TvOverlay.INFO
@@ -484,6 +549,24 @@ fun TvPlayerScreen(
             TvMenuOverlay(
                 channelName = state.channel?.name.orEmpty(),
                 isFavorite = state.channel?.isFavorite == true,
+                aspectModeLabel = stringResource(
+                    when (resizeMode) {
+                        AspectRatioFrameLayout.RESIZE_MODE_FILL ->
+                            R.string.player_aspect_fill
+                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM ->
+                            R.string.player_aspect_zoom
+                        else -> R.string.player_aspect_fit
+                    },
+                ),
+                onCycleAspect = {
+                    resizeMode = when (resizeMode) {
+                        AspectRatioFrameLayout.RESIZE_MODE_FIT ->
+                            AspectRatioFrameLayout.RESIZE_MODE_FILL
+                        AspectRatioFrameLayout.RESIZE_MODE_FILL ->
+                            AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    }
+                },
                 onOpenRail = { handleAction(TvAction.OpenRail) },
                 onOpenGuide = { handleAction(TvAction.OpenGuide) },
                 onBrowse = onBrowse,
@@ -532,15 +615,23 @@ fun TvPlayerScreen(
                 channel = state.channel,
                 isLive = state.isLive,
                 isPlaying = playPause?.showPlay == false,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                bufferedFraction = if (durationMs > 0) {
+                    (bufferedMs.toFloat() / durationMs).coerceIn(0f, 1f)
+                } else {
+                    0f
+                },
                 onTogglePlayPause = { handleAction(TvAction.TogglePlayPause) },
                 onSeek = { delta -> handleAction(TvAction.SeekBy(delta)) },
+                onSeekTo = viewModel::seekTo,
                 onOpenRail = { handleAction(TvAction.OpenRail) },
                 onOpenTracks = {
                     menuDialog = TvMenuDialog.TRACKS
                     overlay = TvOverlay.NONE
                 },
+                onOpenMenu = { handleAction(TvAction.OpenMenu) },
                 onToggleFavorite = viewModel::toggleFavorite,
-                modifier = Modifier.onFocusChanged { overlayFocused = it.hasFocus },
             )
         }
     }
@@ -561,6 +652,8 @@ private fun TvErrorCard(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val retryFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { retryFocus.requestFocus() }
     Box(
         modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.82f)).padding(24.dp),
         contentAlignment = Alignment.Center,
@@ -601,12 +694,19 @@ private fun TvErrorCard(
                         contentColor = Color.White,
                     ),
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .focusRequester(retryFocus)
+                        .tvFocusAffordance(shape = RoundedCornerShape(12.dp)),
                 ) {
                     Text(actionText, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(4.dp))
-                TextButton(onClick = onDismiss) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.tvFocusAffordance(),
+                ) {
                     Text(
                         stringResource(R.string.player_back),
                         color = MaterialTheme.colorScheme.primary,

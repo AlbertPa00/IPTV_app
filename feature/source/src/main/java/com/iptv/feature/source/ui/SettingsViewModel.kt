@@ -241,6 +241,7 @@ class SettingsViewModel @Inject constructor(
     /** Las descargas de vídeo pesan GBs: por defecto sólo con Wi-Fi. */
     fun setDownloadsWifiOnly(wifiOnly: Boolean) {
         prefs.setDownloadsWifiOnly(wifiOnly)
+        viewModelScope.launch { downloadController.reapplyConstraints() }
     }
 
     fun setCrashReporting(enabled: Boolean) {
@@ -326,7 +327,7 @@ class SettingsViewModel @Inject constructor(
         prefs.clearPin()
         managingCategories.value = false
         viewModelScope.launch {
-            activeSource.value?.let { categoryDao.unlockAll(it.id) }
+            categoryDao.unlockAllSources()
         }
     }
 

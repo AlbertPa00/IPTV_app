@@ -2,7 +2,9 @@ package com.iptv.app
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.iptv.core.common.playback.PlaybackSession
 import com.iptv.core.common.prefs.AppPreferences
+import com.iptv.core.common.tvlink.TvLinkHost
 import com.iptv.core.storage.dao.ChannelDao
 import com.iptv.core.storage.dao.ProgrammeDao
 import com.iptv.core.storage.dao.SourceDao
@@ -29,8 +31,25 @@ class RootViewModel @Inject constructor(
     private val programmeDao: ProgrammeDao,
     private val appPreferences: AppPreferences,
     private val sourceRepository: SourceRepository,
+    private val playbackSession: PlaybackSession,
+    tvLinkHost: TvLinkHost,
     epgRepository: EpgRepository,
 ) : ViewModel() {
+
+    /**
+     * Sesión de reproducción de proceso: la shell de TV la lee para la
+     * barra "sonando ahora" — en TV salir del reproductor con ATRÁS el
+     * audio sigue sonando y necesita indicador + controles fuera de él.
+     */
+    val playbackNowPlaying = playbackSession.nowPlaying
+    val playbackPlayer = playbackSession.player
+    val tvLinkOpenPlayer = tvLinkHost.openPlayerRequests
+
+    /** Zapping CH± del mando desde cualquier destino de la shell de TV. */
+    fun zapAdjacent(delta: Int) = playbackSession.playAdjacent(delta)
+
+    /** Detiene la reproducción en segundo plano (botón Parar de la barra TV). */
+    fun stopPlayback() = playbackSession.release()
 
     val hasSources: StateFlow<Boolean?> = sourceDao.observeCount()
         .map<Int, Boolean?> { it > 0 }

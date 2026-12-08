@@ -38,6 +38,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,6 +71,7 @@ fun TvChannelRail(
     loaded: Boolean,
     onFilterPick: (PlayerViewModel.RailFilter) -> Unit,
     onPick: (Long) -> Unit,
+    onClose: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -185,6 +189,7 @@ fun TvChannelRail(
                             } else {
                                 null
                             },
+                            onClose = onClose,
                             onClick = { onPick(channel.id) },
                         )
                     }
@@ -242,6 +247,7 @@ private fun RailItem(
     channel: ChannelEntity,
     focused: Boolean,
     focusRequester: FocusRequester?,
+    onClose: () -> Unit,
     onClick: () -> Unit,
 ) {
     Row(
@@ -249,6 +255,16 @@ private fun RailItem(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 10.dp)
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown &&
+                    event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT
+                ) {
+                    onClose()
+                    true
+                } else {
+                    false
+                }
+            }
             .then(
                 if (focusRequester != null) {
                     Modifier.focusRequester(focusRequester)

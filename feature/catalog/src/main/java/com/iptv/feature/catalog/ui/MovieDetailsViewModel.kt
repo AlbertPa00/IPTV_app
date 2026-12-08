@@ -76,7 +76,19 @@ class MovieDetailsViewModel @Inject constructor(
         viewModelScope.launch { downloadController.delete(id) }
     }
 
-    init { load() }
+    init {
+        load()
+        viewModelScope.launch {
+            playbackHistoryDao.observe(channelId).collect { history ->
+                _uiState.update {
+                    it.copy(
+                        resumePositionMs = history?.positionMs ?: 0L,
+                        resumeDurationMs = history?.durationMs ?: 0L,
+                    )
+                }
+            }
+        }
+    }
 
     fun load() {
         viewModelScope.launch {

@@ -1,6 +1,7 @@
 package com.iptv.core.designsystem.tv
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -20,6 +21,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 
+/** Duración del pulso de foco: el spring por defecto seguía oscilando
+ *  ~300 ms por fila al navegar rápido con el D-pad. */
+private const val FOCUS_ANIM_MS = 120
+
 /**
  * Elemento interactivo con affordance de foco para D-pad: escala y borde
  * primario al recibir el foco. En pantallas táctiles el borde/escala
@@ -35,8 +40,11 @@ fun Modifier.tvFocusable(
     onClick: (() -> Unit)? = null,
 ): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
+    // tween corto en vez del spring por defecto: al navegar rápido por la
+    // lista cada fila enfocada corría el rebote completo del spring (jank).
     val scale by animateFloatAsState(
         targetValue = if (focused) focusedScale else 1f,
+        animationSpec = tween(durationMillis = FOCUS_ANIM_MS),
         label = "tvFocusScale",
     )
     val borderColor = MaterialTheme.colorScheme.primary
@@ -71,6 +79,7 @@ fun Modifier.tvFocusAffordance(
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) focusedScale else 1f,
+        animationSpec = tween(durationMillis = FOCUS_ANIM_MS),
         label = "tvAffordanceScale",
     )
     val borderColor = MaterialTheme.colorScheme.primary

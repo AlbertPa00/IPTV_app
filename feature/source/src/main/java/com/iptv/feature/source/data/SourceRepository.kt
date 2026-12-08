@@ -28,6 +28,7 @@ import com.iptv.feature.source.domain.SourceError
 import com.iptv.feature.source.domain.SourceSyncPhase
 import com.iptv.feature.source.domain.SyncStep
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -80,8 +82,13 @@ class SourceRepository @Inject constructor(
 
     fun observeActiveSource(): Flow<SourceEntity?> = sourceDao.observeActive()
 
-    fun addM3uUrl(displayName: String?, rawUrl: String): Flow<SourceSyncPhase> = flow {
+    fun addM3uUrl(
+        displayName: String?,
+        rawUrl: String,
+        activateOnSuccess: Boolean = true,
+    ): Flow<SourceSyncPhase> = flow {
         val url = rawUrl.trim()
+        val cleanName = displayName?.trim()?.takeIf { it.isNotBlank() }
         if (url.toHttpUrlOrNull() == null) {
             emit(SourceSyncPhase.Failed(SourceError.InvalidUrl))
             return@flow
@@ -98,7 +105,7 @@ class SourceRepository @Inject constructor(
                 }
                 val body = response.body
                 val existingSource = sourceDao.findByUrl(url)
-                val sourceId = existingSource?.id ?: ensureM3uSource(url, displayName)
+                val sourceId = existingSource?.id ?: ensureM3uSource(url, cleanName)
                 if (existingSource == null) createdSourceId = sourceId
                 val charset = body.contentType()?.charset() ?: Charsets.UTF_8
                 BufferedReader(InputStreamReader(body.byteStream(), charset)).use { reader ->
@@ -106,6 +113,8 @@ class SourceRepository @Inject constructor(
                         emit(SourceSyncPhase.Progress(SyncStep.IMPORTING, count))
                     }
                 }
+                if (activateOnSuccess) sourceDao.setActive(sourceId)
+                createdSourceId = null
                 emit(SourceSyncPhase.Done(sourceId))
             }
         } catch (e: EmptyPlaylistException) {
@@ -115,14 +124,22 @@ class SourceRepository @Inject constructor(
             cleanupFailedImport(createdSourceId)
             emit(SourceSyncPhase.Failed(SourceError.Network))
         } catch (e: Exception) {
-            if (e is CancellationException) throw e
+            if (e is CancellationException) {
+                withContext(NonCancellable) { cleanupFailedImport(createdSourceId) }
+                throw e
+            }
             cleanupFailedImport(createdSourceId)
             emit(SourceSyncPhase.Failed(SourceError.Unknown))
         }
     }.flowOn(dispatchers.io)
 
-    fun addM3uFile(displayName: String?, rawUri: String): Flow<SourceSyncPhase> = flow {
+    fun addM3uFile(
+        displayName: String?,
+        rawUri: String,
+        activateOnSuccess: Boolean = true,
+    ): Flow<SourceSyncPhase> = flow {
         val uri = Uri.parse(rawUri)
+        val cleanName = displayName?.trim()?.takeIf { it.isNotBlank() }
         if (uri.scheme != "content") {
             emit(SourceSyncPhase.Failed(SourceError.FileAccess))
             return@flow
@@ -134,7 +151,7 @@ class SourceRepository @Inject constructor(
             val stored = playlistFiles.copyToInternalStorage(uri)
             val file = stored.file
             if (stored.created) copiedFile = file
-            val sourceName = displayName ?: playlistFiles.displayName(uri)
+            val sourceName = cleanName ?: playlistFiles.displayName(uri)
             val existingSource = sourceDao.findByUrl(file.absolutePath)
             val id = existingSource?.id ?: ensureM3uFile(file, sourceName)
             if (existingSource == null) sourceId = id
@@ -143,6 +160,9 @@ class SourceRepository @Inject constructor(
                     emit(SourceSyncPhase.Progress(SyncStep.IMPORTING, count))
                 }
             }
+            if (activateOnSuccess) sourceDao.setActive(id)
+            sourceId = null
+            copiedFile = null
             emit(SourceSyncPhase.Done(id))
         } catch (e: EmptyPlaylistException) {
             cleanupFailedFileImport(sourceId, copiedFile)
@@ -154,15 +174,27 @@ class SourceRepository @Inject constructor(
             cleanupFailedFileImport(sourceId, copiedFile)
             emit(SourceSyncPhase.Failed(SourceError.FileAccess))
         } catch (e: Exception) {
-            if (e is CancellationException) throw e
+            if (e is CancellationException) {
+                withContext(NonCancellable) { cleanupFailedFileImport(sourceId, copiedFile) }
+                throw e
+            }
             cleanupFailedFileImport(sourceId, copiedFile)
             emit(SourceSyncPhase.Failed(SourceError.Unknown))
         }
     }.flowOn(dispatchers.io)
 
     /** Login Xtream y sincronización de TV, películas y series. */
-    fun loginAndSyncXtream(displayName: String?, rawServer: String, username: String, password: String): Flow<SourceSyncPhase> = flow {
-        if (rawServer.isBlank() || username.isBlank() || password.isBlank()) {
+    fun loginAndSyncXtream(
+        displayName: String?,
+        rawServer: String,
+        username: String,
+        password: String,
+        activateOnSuccess: Boolean = true,
+    ): Flow<SourceSyncPhase> = flow {
+        val cleanUser = username.trim()
+        val cleanPass = password.trim()
+        val cleanName = displayName?.trim()?.takeIf { it.isNotBlank() }
+        if (rawServer.isBlank() || cleanUser.isBlank() || cleanPass.isBlank()) {
             emit(SourceSyncPhase.Failed(SourceError.InvalidUrl))
             return@flow
         }
@@ -171,8 +203,9 @@ class SourceRepository @Inject constructor(
             return@flow
         }
         emit(SourceSyncPhase.Progress(SyncStep.AUTHENTICATING, 0))
+        var createdSourceId: Long? = null
         try {
-            val response = xtreamClient.authenticate(server.scheme, server.host, server.port, username, password)
+            val response = xtreamClient.authenticate(server.scheme, server.host, server.port, cleanUser, cleanPass)
             val user = response.user_info
             if (user.auth != 1) {
                 emit(SourceSyncPhase.Failed(SourceError.InvalidCredentials))
@@ -182,17 +215,40 @@ class SourceRepository @Inject constructor(
                 emit(SourceSyncPhase.Failed(SourceError.AccountInactive(user.status)))
                 return@flow
             }
-            val sourceId = ensureXtreamSource(server, username, password, displayName)
-            emitAll(syncXtreamCatalog(sourceId, server, username, password))
+            val existing = sourceDao.findAccount(SourceTypes.XTREAM, server.host, cleanUser)
+            val sourceId = ensureXtreamSource(server, cleanUser, cleanPass, cleanName)
+            if (existing == null) createdSourceId = sourceId
+            syncXtreamCatalog(sourceId, server, cleanUser, cleanPass).collect { phase ->
+                when (phase) {
+                    is SourceSyncPhase.Done -> {
+                        if (activateOnSuccess) sourceDao.setActive(sourceId)
+                        createdSourceId = null
+                        emit(phase)
+                    }
+                    is SourceSyncPhase.Failed -> {
+                        cleanupFailedImport(createdSourceId)
+                        createdSourceId = null
+                        emit(phase)
+                    }
+                    else -> emit(phase)
+                }
+            }
         } catch (e: HttpCodeException) {
+            cleanupFailedImport(createdSourceId)
             val error = if (e.code == 401 || e.code == 403) SourceError.InvalidCredentials else SourceError.Network
             emit(SourceSyncPhase.Failed(error))
         } catch (e: IOException) {
+            cleanupFailedImport(createdSourceId)
             emit(SourceSyncPhase.Failed(SourceError.Network))
         } catch (e: SerializationException) {
+            cleanupFailedImport(createdSourceId)
             emit(SourceSyncPhase.Failed(SourceError.InvalidUrl))
         } catch (e: Exception) {
-            if (e is CancellationException) throw e
+            if (e is CancellationException) {
+                withContext(NonCancellable) { cleanupFailedImport(createdSourceId) }
+                throw e
+            }
+            cleanupFailedImport(createdSourceId)
             emit(SourceSyncPhase.Failed(SourceError.Unknown))
         }
     }.flowOn(dispatchers.io)
@@ -205,7 +261,7 @@ class SourceRepository @Inject constructor(
                 if (url.isNullOrBlank()) {
                     emit(SourceSyncPhase.Failed(SourceError.InvalidUrl))
                 } else {
-                    emitAll(addM3uUrl(source.name, url))
+                    emitAll(addM3uUrl(source.name, url, activateOnSuccess = false))
                 }
             }
 
@@ -256,22 +312,23 @@ class SourceRepository @Inject constructor(
     }
 
     suspend fun deleteSource(id: Long) {
-        val source = sourceDao.findById(id)
-        // Fuera de la transacción: cancela trabajos, borra ficheros y filas
-        // de `downloads` antes de que desaparezca su canal ancla.
         downloadController.removeForSource(id)
-        database.withTransaction {
-            channelDao.deleteBySource(id)
-            categoryDao.deleteBySource(id)
-            channelDao.clearStaging(id)
-            categoryDao.clearStaging(id)
-            programmeDao.deleteBySource(id)
-            playbackHistoryDao.deleteBySource(id)
-            sourceDao.deleteById(id)
-        }
-        if (source?.type == SourceTypes.M3U_FILE) source.url?.let(::File)?.let(playlistFiles::delete)
-        if (sourceDao.observeActive().first() == null) {
-            sourceDao.observeAll().first().firstOrNull()?.let { sourceDao.setActive(it.id) }
+        syncMutex.withLock {
+            val source = sourceDao.findById(id)
+            // Fuera de la transacción ya se limpiaron las descargas.
+            database.withTransaction {
+                channelDao.deleteBySource(id)
+                categoryDao.deleteBySource(id)
+                channelDao.clearStaging(id)
+                categoryDao.clearStaging(id)
+                programmeDao.deleteBySource(id)
+                playbackHistoryDao.deleteBySource(id)
+                sourceDao.deleteById(id)
+            }
+            if (source?.type == SourceTypes.M3U_FILE) source.url?.let(::File)?.let(playlistFiles::delete)
+            if (sourceDao.observeActive().first() == null) {
+                sourceDao.observeAll().first().firstOrNull()?.let { sourceDao.setActive(it.id) }
+            }
         }
     }
 

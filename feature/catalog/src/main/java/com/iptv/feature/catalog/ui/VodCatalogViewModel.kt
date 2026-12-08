@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -337,9 +338,17 @@ class VodCatalogViewModel @Inject constructor(
     }
 
     // Igual que en TV: no reconstruir el Pager a cada pulsación de búsqueda.
-    private val debouncedQuery = _uiState.map { it.query }
+    private val debouncedQuery = _uiState.map { it.query.trim() }
         .distinctUntilChanged()
         .debounce { if (it.isBlank()) 0L else 300L }
+
+    init {
+        viewModelScope.launch {
+            sourceDao.observeActive().map { it?.id }.distinctUntilChanged().drop(1).collect {
+                _uiState.value = UiState()
+            }
+        }
+    }
 
     /**
      * Un Pager por (origen, parrilla, búsqueda): cachedIn conserva las
@@ -366,10 +375,20 @@ class VodCatalogViewModel @Inject constructor(
                 when {
                     key.query.isNotBlank() -> {
                         val match = key.query.toFtsMatch()
-                        if (match.isBlank()) {
-                            channelDao.pagingBySearch(key.sourceId, kind, key.query.toLikePattern())
-                        } else {
-                            channelDao.pagingByFts(key.sourceId, kind, match)
+                        when {
+                            match.isBlank() && key.language != null ->
+                                channelDao.pagingBySearchScoped(
+                                    key.sourceId, kind, key.query.toLikePattern(),
+                                    null, false, key.language,
+                                )
+                            match.isBlank() ->
+                                channelDao.pagingBySearch(key.sourceId, kind, key.query.toLikePattern())
+                            key.language != null ->
+                                channelDao.pagingByFtsScoped(
+                                    key.sourceId, kind, match,
+                                    null, false, key.language,
+                                )
+                            else -> channelDao.pagingByFts(key.sourceId, kind, match)
                         }
                     }
                     else -> when (val grid = key.grid) {
@@ -431,7 +450,7 @@ class VodCatalogViewModel @Inject constructor(
     }
 
     fun onQueryChange(query: String) {
-        _uiState.update { UiState(query = query.trimStart(), language = it.language) }
+        _uiState.update { it.copy(query = query.trimStart()) }
     }
 
     fun selectLanguage(language: String?) {

@@ -8,6 +8,11 @@ android {
     namespace = "com.iptv.feature.cast"
     compileSdk = 37
     defaultConfig { minSdk = 26 }
+    testOptions {
+        // media3 Format/TrackSelectionParameters llaman a TextUtils en
+        // tests JVM; sin esto los tests de pistas no construyen Format.
+        unitTests.isReturnDefaultValues = true
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

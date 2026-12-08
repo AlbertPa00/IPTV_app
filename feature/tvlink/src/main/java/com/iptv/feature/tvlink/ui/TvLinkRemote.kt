@@ -13,17 +13,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.automirrored.filled.SendToMobile
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ConnectedTv
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Timer
@@ -31,6 +31,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -41,10 +42,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.iptv.core.common.playback.PlaybackErrorKind
 import com.iptv.core.designsystem.components.IptvAsyncImage
 import com.iptv.core.designsystem.tv.tvFocusAffordance
 import com.iptv.feature.tvlink.R
@@ -109,7 +112,7 @@ internal fun RemotePanel(
             info.error?.let {
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    it.name,
+                    stringResource(remoteErrorRes(it)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
@@ -174,41 +177,55 @@ internal fun RemotePanel(
                 RemoteButton(Icons.Filled.KeyboardArrowUp, "CH+") { remote.zap(+1) }
             }
 
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                RemoteButton(
+                    icon = Icons.AutoMirrored.Filled.VolumeDown,
+                    label = stringResource(R.string.tvlink_remote_vol_down),
+                    onClick = { remote.volumeBy(-1) },
+                )
+                RemoteButton(
+                    icon = Icons.AutoMirrored.Filled.VolumeUp,
+                    label = stringResource(R.string.tvlink_remote_vol_up),
+                    onClick = { remote.volumeBy(+1) },
+                )
+                RemoteButton(
+                    icon = Icons.Filled.History,
+                    label = stringResource(R.string.tvlink_remote_recall),
+                    onClick = { remote.zapToPrevious() },
+                )
+                RemoteButton(
+                    icon = Icons.Filled.Timer,
+                    label = stringResource(R.string.tvlink_remote_sleep),
+                    onClick = onSleepTimer,
+                )
+            }
             Spacer(Modifier.height(4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
-                val btn = Modifier.tvFocusAffordance(shape = CircleShape)
-                IconButton(onClick = { remote.volumeBy(-1) }, modifier = btn) {
-                    Icon(Icons.AutoMirrored.Filled.VolumeDown, contentDescription = null)
-                }
-                IconButton(onClick = { remote.volumeBy(+1) }, modifier = btn) {
-                    Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null)
-                }
-                IconButton(onClick = { remote.zapToPrevious() }, modifier = btn) {
-                    Icon(Icons.Filled.History, contentDescription = null)
-                }
-                IconButton(onClick = onSleepTimer, modifier = btn) {
-                    Icon(Icons.Filled.Timer, contentDescription = null)
-                }
-                IconButton(onClick = viewModel::takeHere, modifier = btn) {
-                    Icon(Icons.Filled.Download, contentDescription = null)
-                }
-                IconButton(
-                    onClick = viewModel::sendLocalToTv,
+                RemoteButton(
+                    icon = Icons.Filled.PhoneAndroid,
+                    label = stringResource(R.string.tvlink_remote_take_here),
+                    enabled = now != null,
+                    onClick = viewModel::takeHere,
+                )
+                RemoteButton(
+                    icon = Icons.Filled.ConnectedTv,
+                    label = stringResource(R.string.tvlink_remote_send_to_tv),
                     enabled = hasLocalContent,
-                    modifier = btn,
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.SendToMobile, contentDescription = null)
-                }
-                IconButton(onClick = onDisconnect, modifier = btn) {
-                    Icon(
-                        Icons.Filled.LinkOff,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                    )
-                }
+                    onClick = viewModel::sendLocalToTv,
+                )
+                RemoteButton(
+                    icon = Icons.Filled.LinkOff,
+                    label = stringResource(R.string.tvlink_remote_disconnect),
+                    tint = MaterialTheme.colorScheme.error,
+                    onClick = onDisconnect,
+                )
             }
 
             Spacer(Modifier.height(10.dp))
@@ -250,17 +267,44 @@ internal fun RemotePanel(
 private fun RemoteButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
+    enabled: Boolean = true,
+    tint: Color = LocalContentColor.current,
     onClick: () -> Unit,
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         IconButton(
             onClick = onClick,
+            enabled = enabled,
             modifier = Modifier.tvFocusAffordance(shape = CircleShape),
         ) {
-            Icon(icon, contentDescription = label)
+            Icon(
+                icon,
+                contentDescription = label,
+                tint = if (enabled) tint else tint.copy(alpha = 0.38f),
+            )
         }
-        Text(label, style = MaterialTheme.typography.labelSmall)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (enabled) {
+                LocalContentColor.current
+            } else {
+                LocalContentColor.current.copy(alpha = 0.38f)
+            },
+        )
     }
+}
+
+private fun remoteErrorRes(kind: PlaybackErrorKind): Int = when (kind) {
+    PlaybackErrorKind.NETWORK -> R.string.tvlink_playback_error_network
+    PlaybackErrorKind.HTTP -> R.string.tvlink_playback_error_http
+    PlaybackErrorKind.FORMAT -> R.string.tvlink_playback_error_format
+    PlaybackErrorKind.CODEC -> R.string.tvlink_playback_error_codec
+    PlaybackErrorKind.TIMEOUT -> R.string.tvlink_playback_error_timeout
+    PlaybackErrorKind.CHANNEL_MISSING -> R.string.tvlink_playback_error_missing
+    PlaybackErrorKind.LOCKED -> R.string.tvlink_playback_error_locked
+    PlaybackErrorKind.CAST_FORMAT -> R.string.tvlink_playback_error_cast_format
+    PlaybackErrorKind.GENERIC -> R.string.tvlink_playback_error_generic
 }
 
 internal fun formatPosition(ms: Long): String {

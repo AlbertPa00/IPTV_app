@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.itemKey
 import com.iptv.core.designsystem.components.IptvAsyncImage
+import com.iptv.core.designsystem.tv.LocalIsTv
 import com.iptv.core.designsystem.tv.tvFocusAffordance
 import com.iptv.core.storage.entity.ChannelEntity
 import com.iptv.core.storage.entity.DownloadEntity
@@ -421,7 +422,10 @@ internal fun ChannelLogo(
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize().padding(5.dp),
                 onError = { failed = true },
-                animated = true,
+                // En TV un logo animado por fila re-decodifica a ~10fps en
+                // bucle: con ~10 filas visibles es jank sostenido en SoCs
+                // modestos. Sólo el primer fotograma.
+                animated = !LocalIsTv.current,
             )
         }
     }

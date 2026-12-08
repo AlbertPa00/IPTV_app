@@ -73,6 +73,7 @@ class PlayerViewModel @Inject constructor(
         val channel: ChannelEntity? = null,
         val isLive: Boolean = true,
         @StringRes val errorRes: Int? = null,
+        val errorKind: PlaybackErrorKind? = null,
         val castButtonAvailable: Boolean = false,
         val castAvailable: Boolean = false,
         val isCasting: Boolean = false,
@@ -102,6 +103,10 @@ class PlayerViewModel @Inject constructor(
     val hasChannelList: StateFlow<Boolean> = playbackSession.channelOrder
         .map { it.size > 1 }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    /** Ids del orden de zap: respaldo de la entrada numérica cuando el
+     *  rail (lista filtrable) todavía no se ha abierto en esta sesión. */
+    val channelOrder: StateFlow<List<Long>> = playbackSession.channelOrder
 
     // -- Rail de canales (estado de pantalla, no de sesión) ---------------------
 
@@ -299,6 +304,9 @@ class PlayerViewModel @Inject constructor(
     /** Seek relativo (sólo VOD). */
     fun seekBy(deltaMs: Long) = playbackSession.seekBy(deltaMs)
 
+    /** Seek absoluto (sólo VOD): la línea temporal del shell de TV. */
+    fun seekTo(positionMs: Long) = playbackSession.seekTo(positionMs)
+
     /** Programa la pausa en [minutes] minutos; null la cancela. */
     fun setSleepTimer(minutes: Int?) = playbackSession.setSleepTimer(minutes)
 
@@ -319,10 +327,9 @@ class PlayerViewModel @Inject constructor(
      *  protocolo Google Cast — la app de la TV reproduce el mismo canal. */
     fun sendToLinkedTv() {
         val channel = _uiState.value.channel ?: return
-        tvLinkClient.remote.value?.play(
-            channel.id,
-            player.value?.currentPosition ?: 0,
-        )
+        val position = if (_uiState.value.isLive) null else player.value?.currentPosition
+        tvLinkClient.remote.value?.play(channel.id, position)
+        player.value?.pause()
     }
 
     // -- Plegado del estado de la sesión y del Cast en UiState -------------------
@@ -344,6 +351,7 @@ class PlayerViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         errorRes = info.error?.let(::errorResFor),
+                        errorKind = info.error,
                         reconnectAttempt = info.reconnectAttempt,
                         networkLost = info.networkLost,
                         showReturnToMobile = info.showReturnToMobile,

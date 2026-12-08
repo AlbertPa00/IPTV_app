@@ -12,12 +12,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -41,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -275,7 +280,7 @@ private fun SyncSourcesDialog(
                             )
                             Text(
                                 if (enabled) {
-                                    s.type
+                                    sourceTypeLabel(s.type)
                                 } else {
                                     stringResource(R.string.tvlink_sync_local_file)
                                 },
@@ -329,7 +334,7 @@ private fun RemoteSourceRow(
                 }
                 Text(
                     listOfNotNull(
-                        source.type,
+                        sourceTypeLabel(source.type),
                         source.detail,
                         stringResource(R.string.tvlink_sources_channels, source.channels),
                     ).joinToString(" · "),
@@ -380,7 +385,11 @@ private fun AddSourceDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.tvlink_sources_add)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            var passVisible by remember { mutableStateOf(false) }
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = !xtream,
@@ -422,7 +431,19 @@ private fun AddSourceDialog(
                         onValueChange = { pass = it },
                         label = { Text(stringResource(R.string.tvlink_add_pass)) },
                         singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
+                        visualTransformation = if (passVisible) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
+                        trailingIcon = {
+                            IconButton(onClick = { passVisible = !passVisible }) {
+                                Icon(
+                                    if (passVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = stringResource(R.string.tvlink_cd_toggle_password),
+                                )
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
@@ -442,7 +463,7 @@ private fun AddSourceDialog(
                     if (xtream) {
                         onAddXtream(
                             name.ifBlank { null },
-                            server.trim(), user.trim(), pass,
+                            server.trim(), user.trim(), pass.trim(),
                         )
                     } else {
                         onAddM3u(name.ifBlank { null }, url.trim())
@@ -460,6 +481,14 @@ private fun AddSourceDialog(
             }
         },
     )
+}
+
+@Composable
+private fun sourceTypeLabel(type: String): String = when (type) {
+    "M3U_URL" -> stringResource(R.string.tvlink_source_type_m3u_url)
+    "M3U_FILE" -> stringResource(R.string.tvlink_source_type_m3u_file)
+    "XTREAM" -> stringResource(R.string.tvlink_source_type_xtream)
+    else -> type
 }
 
 /** Clave de error del host ("invalid_url", "account_inactive:Paused"…) →

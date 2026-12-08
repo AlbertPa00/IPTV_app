@@ -9,17 +9,28 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ConnectedTv
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -34,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -42,9 +54,19 @@ import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -55,7 +77,12 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.navigation.NavType
+import androidx.media3.common.Player
+import com.iptv.core.common.playback.NowPlaying
+import com.iptv.core.designsystem.components.IptvAsyncImage
 import com.iptv.core.designsystem.tv.LocalIsTv
+import com.iptv.core.designsystem.tv.tvFocusable
+import com.iptv.core.designsystem.tv.tvFocusAffordance
 import com.iptv.core.designsystem.tv.tvSafeArea
 import com.iptv.feature.catalog.ui.ContentKind
 import com.iptv.feature.catalog.ui.VodCatalogViewModel
@@ -174,6 +201,7 @@ fun IptvApp(
                         navController = navController,
                         startDestination = route,
                         isTv = isTv,
+                        rootViewModel = viewModel,
                         onOnboardingComplete = viewModel::completeOnboarding,
                     )
                 }
@@ -187,6 +215,7 @@ private fun AppNavigation(
     navController: NavHostController,
     startDestination: String,
     isTv: Boolean,
+    rootViewModel: RootViewModel,
     onOnboardingComplete: () -> Unit,
 ) {
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -215,6 +244,12 @@ private fun AppNavigation(
                 ?.set(PENDING_TV_CHANNEL_KEY, channelId)
         } else {
             navController.navigate(Routes.player(channelId))
+        }
+    }
+
+    if (isTv) {
+        LaunchedEffect(Unit) {
+            rootViewModel.tvLinkOpenPlayer.collect(playChannel)
         }
     }
 
@@ -271,15 +306,19 @@ private fun AppNavigation(
             }
             composable(Routes.Home) {
                 if (isTv) {
-                    // En TV el "menú" es el tope de la pila: atrás sale de
-                    // la app. Handler por destino — se registra al componer
-                    // Home, después del callback interno de NavHost, así que
-                    // siempre gana la pulsación. El press que nos trajo del
-                    // reproductor ya se despachó entero en aquella pantalla
-                    // (la tecla BACK nunca la consume el view path), así que
-                    // este handler sólo ve presses nuevos.
+                    // En TV el "menú" es el tope de la pila: si hay audio en curso,
+                    // Atrás devuelve al reproductor; si no, sale de la app.
                     val activity = LocalActivity.current
-                    BackHandler { activity?.finish() }
+                    val np by rootViewModel.playbackNowPlaying.collectAsStateWithLifecycle()
+                    BackHandler {
+                        if (np != null) {
+                            if (!navController.popBackStack(Routes.Player, inclusive = false)) {
+                                navController.navigate(Routes.player(np!!.channelId))
+                            }
+                        } else {
+                            activity?.finish()
+                        }
+                    }
                 }
                 HomeTabs(
                     selected = selectedTab,
@@ -342,11 +381,81 @@ private fun AppNavigation(
         // queda en su valor por defecto (negro) y todo Text sin color
         // explícito sale negro sobre negro (la pestaña Ajustes entera).
         Surface(Modifier.fillMaxSize()) {
+            // La sesión es de proceso: al salir del reproductor con ATRÁS el
+            // audio sigue sonando. El riel, la mini-barra y las teclas de
+            // medios del mando operan sobre ella desde cualquier destino.
+            val nowPlaying by
+                rootViewModel.playbackNowPlaying.collectAsStateWithLifecycle()
+            val sessionPlayer by
+                rootViewModel.playbackPlayer.collectAsStateWithLifecycle()
+            val currentRoute = backStackEntry?.destination?.route
+            val returnToPlayer = {
+                if (!navController.popBackStack(Routes.Player, inclusive = false)) {
+                    nowPlaying?.let { navController.navigate(Routes.player(it.channelId)) }
+                }
+            }
             Row(Modifier.fillMaxSize()) {
                 if (showBottomBar) {
-                    TvSideRail(selected = selectedTab, onSelect = { selectedTab = it })
+                    TvSideRail(
+                        selected = selectedTab,
+                        onSelect = { selectedTab = it },
+                        nowPlaying = nowPlaying,
+                        player = sessionPlayer,
+                        onReturnToPlayer = returnToPlayer,
+                        onStop = rootViewModel::stopPlayback,
+                    )
                 }
-                Box(Modifier.weight(1f)) { host(Modifier.fillMaxSize()) }
+                Box(
+                    Modifier.weight(1f)
+                        // ⏯ y CH± del mando actúan en toda la shell: pausa/
+                        // reanuda y zapea sin volver al reproductor. En la
+                        // pantalla del reproductor su handler consume antes.
+                        .onKeyEvent { event ->
+                            val player = sessionPlayer
+                            if (event.type != KeyEventType.KeyDown || player == null) {
+                                return@onKeyEvent false
+                            }
+                            when (event.nativeKeyEvent.keyCode) {
+                                android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                                    if (player.isPlaying) player.pause() else player.play()
+                                    true
+                                }
+                                android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                                    player.play()
+                                    true
+                                }
+                                android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                                    player.pause()
+                                    true
+                                }
+                                android.view.KeyEvent.KEYCODE_CHANNEL_UP -> {
+                                    rootViewModel.zapAdjacent(+1)
+                                    true
+                                }
+                                android.view.KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                                    rootViewModel.zapAdjacent(-1)
+                                    true
+                                }
+                                else -> false
+                            }
+                        },
+                ) {
+                    host(Modifier.fillMaxSize())
+                    val np = nowPlaying
+                    if (np != null && currentRoute != Routes.Player && currentRoute != Routes.Home) {
+                        TvNowPlayingBar(
+                            nowPlaying = np,
+                            player = sessionPlayer,
+                            onReturnToPlayer = returnToPlayer,
+                            onStop = rootViewModel::stopPlayback,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .tvSafeArea()
+                                .padding(bottom = 10.dp)
+                                .widthIn(max = 480.dp),
+                        )
+                    }
+                }
             }
         }
     } else {
@@ -419,6 +528,7 @@ private fun HomeTabs(
                         Routes.LiveTv -> LiveTvScreen(
                             onChannelClick = onPlayChannel,
                             onContentReady = prefetchCatalogs,
+                            active = isActive,
                         )
                         Routes.Movies -> VodCatalogScreen(
                             kind = ContentKind.MOVIES,
@@ -434,7 +544,10 @@ private fun HomeTabs(
                             active = isActive,
                             viewModel = seriesViewModel,
                         )
-                        Routes.Guide -> GuideScreen(onChannelClick = onPlayChannel)
+                        Routes.Guide -> GuideScreen(
+                            onChannelClick = onPlayChannel,
+                            active = isActive,
+                        )
                         Routes.Settings -> SettingsScreen(
                             appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                             onAddSource = onAddSource,
@@ -490,7 +603,14 @@ private fun MainBottomBar(selected: String, onSelect: (String) -> Unit) {
 /** Equivalente vertical de [MainBottomBar] para TV: riel fijo a la
  *  izquierda, al margen del overscan y navegable con el D-pad. */
 @Composable
-private fun TvSideRail(selected: String, onSelect: (String) -> Unit) {
+private fun TvSideRail(
+    selected: String,
+    onSelect: (String) -> Unit,
+    nowPlaying: NowPlaying?,
+    player: Player?,
+    onReturnToPlayer: () -> Unit,
+    onStop: () -> Unit,
+) {
     NavigationRail(
         containerColor = MaterialTheme.colorScheme.surface,
         modifier = Modifier.tvSafeArea(),
@@ -502,6 +622,193 @@ private fun TvSideRail(selected: String, onSelect: (String) -> Unit) {
                 icon = { Icon(destination.icon, contentDescription = null) },
                 label = { Text(stringResource(destination.labelRes)) },
             )
+        }
+        // Con audio en segundo plano: atajo fijo al final del riel — el
+        // único camino corto y estable para pausar/volver sin media keys.
+        if (nowPlaying != null) {
+            Spacer(Modifier.weight(1f))
+            HorizontalDivider(Modifier.padding(horizontal = 10.dp))
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            ) {
+                Text(
+                    text = nowPlaying.name,
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp)
+                        .tvFocusable(
+                            shape = RoundedCornerShape(8.dp),
+                            onClick = onReturnToPlayer,
+                        )
+                        .padding(4.dp),
+                )
+                val playing = rememberIsPlaying(player)
+                Row(
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = { if (playing) player?.pause() else player?.play() },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .tvFocusAffordance(shape = CircleShape, focusedScale = 1.15f),
+                    ) {
+                        Icon(
+                            imageVector = if (playing) {
+                                Icons.Filled.Pause
+                            } else {
+                                Icons.Filled.PlayArrow
+                            },
+                            contentDescription = stringResource(
+                                if (playing) {
+                                    com.iptv.feature.player.R.string.player_pause
+                                } else {
+                                    com.iptv.feature.player.R.string.player_play
+                                },
+                            ),
+                            tint = Color.White,
+                        )
+                    }
+                    IconButton(
+                        onClick = onStop,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .tvFocusAffordance(shape = CircleShape, focusedScale = 1.15f),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = stringResource(
+                                com.iptv.feature.player.R.string.player_close,
+                            ),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** isPlaying reactivo de un [Player] (la barra y el pie del riel lo comparten). */
+@Composable
+private fun rememberIsPlaying(player: Player?): Boolean {
+    var playing by remember(player) {
+        mutableStateOf(player?.isPlaying ?: false)
+    }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying
+            }
+        }
+        playing = player?.isPlaying ?: false
+        player?.addListener(listener)
+        onDispose { player?.removeListener(listener) }
+    }
+    return playing
+}
+
+/**
+ * Mini-reproductor de la shell de TV: visible en cualquier destino que no
+ * sea el reproductor mientras la sesión sigue sonando en segundo plano.
+ * Click en la fila = volver al vídeo; el botón pausa/reanuda la sesión.
+ */
+@Composable
+private fun TvNowPlayingBar(
+    nowPlaying: NowPlaying,
+    player: Player?,
+    onReturnToPlayer: () -> Unit,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val playing = rememberIsPlaying(player)
+
+    Surface(
+        color = Color.Black.copy(alpha = 0.78f),
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .tvFocusable(
+                    shape = RoundedCornerShape(14.dp),
+                    onClick = onReturnToPlayer,
+                )
+                .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        ) {
+            IptvAsyncImage(
+                model = nowPlaying.logoUrl,
+                contentDescription = null,
+                modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = nowPlaying.name,
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(
+                        if (nowPlaying.isLive) {
+                            com.iptv.feature.player.R.string.player_live
+                        } else {
+                            com.iptv.feature.player.R.string.player_on_demand
+                        },
+                    ),
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            IconButton(
+                onClick = { if (playing) player?.pause() else player?.play() },
+                modifier = Modifier
+                    .size(40.dp)
+                    .tvFocusAffordance(shape = CircleShape, focusedScale = 1.15f),
+            ) {
+                Icon(
+                    imageVector = if (playing) {
+                        Icons.Filled.Pause
+                    } else {
+                        Icons.Filled.PlayArrow
+                    },
+                    contentDescription = stringResource(
+                        if (playing) {
+                            com.iptv.feature.player.R.string.player_pause
+                        } else {
+                            com.iptv.feature.player.R.string.player_play
+                        },
+                    ),
+                    tint = Color.White,
+                )
+            }
+            IconButton(
+                onClick = onStop,
+                modifier = Modifier
+                    .size(40.dp)
+                    .tvFocusAffordance(shape = CircleShape, focusedScale = 1.15f),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = stringResource(
+                        com.iptv.feature.player.R.string.player_close,
+                    ),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

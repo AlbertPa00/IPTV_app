@@ -1,9 +1,13 @@
 package com.iptv.feature.tvlink.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.SendToMobile
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -49,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.iptv.core.common.tvlink.TvLinkConnection
+import com.iptv.core.designsystem.components.ConfirmDeleteDialog
 import com.iptv.core.designsystem.tv.LocalIsTv
 import com.iptv.core.designsystem.tv.tvFocusAffordance
 import com.iptv.core.designsystem.tv.tvSafeArea
@@ -82,8 +88,13 @@ fun TvLinkScreen(
     val installedFromPlay = remember { isInstalledFromPlay(context) }
     // Subpaneles del mando: catálogo y fuentes del host ocupan toda la vista.
     var panel by remember { mutableStateOf(LinkPanel.NONE) }
+    var confirmUnpair by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var confirmRevoke by remember { mutableStateOf<Pair<String, String>?>(null) }
     LaunchedEffect(connection.state) {
         if (connection.state != TvLinkConnection.CONNECTED) panel = LinkPanel.NONE
+    }
+    BackHandler(enabled = panel != LinkPanel.NONE) {
+        panel = LinkPanel.NONE
     }
 
     // Tras un handoff TV→aquí la sesión local ya reproduce: a la pantalla.
@@ -131,15 +142,27 @@ fun TvLinkScreen(
                     )
                 }
                 else -> {
-                    item { ConnectionStateCard(connection) }
+                    item {
+                        ConnectionStateCard(
+                            connection = connection,
+                            onCancel = viewModel::disconnect,
+                        )
+                    }
                     if (connection.state == TvLinkConnection.PIN_REQUIRED) {
                         item { PinEntry(onSubmit = viewModel::submitPin) }
                     }
                     items(discovered, key = { it.id }) { tv ->
+                        val isPaired = paired.any { it.id == tv.id }
                         DeviceRow(
                             name = tv.name,
                             subtitle = "${tv.host}:${tv.port}",
                             onClick = { viewModel.connect(tv) },
+                            isPaired = isPaired,
+                            onUnpair = if (isPaired) {
+                                { confirmUnpair = tv.id to tv.name }
+                            } else {
+                                null
+                            },
                         )
                     }
                     items(
@@ -149,7 +172,7 @@ fun TvLinkScreen(
                         PairedRow(
                             tv = tv,
                             onClick = { viewModel.connect(tv) },
-                            onUnpair = { viewModel.unpair(tv.id) },
+                            onUnpair = { confirmUnpair = tv.id to tv.name },
                         )
                     }
                     item {
@@ -233,11 +256,34 @@ fun TvLinkScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(
-                                stringResource(R.string.tvlink_port_sub, host.port),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            val ip = host.hostIp
+                            if (!ip.isNullOrBlank()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        stringResource(R.string.tvlink_host_address, ip, host.port),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    IconButton(
+                                        onClick = { copyHostAddress(context, ip, host.port) },
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .tvFocusAffordance(shape = CircleShape),
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.ContentCopy,
+                                            contentDescription = stringResource(R.string.tvlink_copy_address),
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    stringResource(R.string.tvlink_port_sub, host.port),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                         FilledTonalButton(
                             onClick = viewModel::showPin,
@@ -265,7 +311,7 @@ fun TvLinkScreen(
                             Spacer(Modifier.size(12.dp))
                             Text(client.name, Modifier.weight(1f))
                             TextButton(
-                                onClick = { viewModel.revoke(client.id) },
+                                onClick = { confirmRevoke = client.id to client.name },
                                 modifier = Modifier.tvFocusAffordance(),
                             ) {
                                 Text(stringResource(R.string.tvlink_revoke))
@@ -357,6 +403,28 @@ fun TvLinkScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    host.hostIp?.takeIf { it.isNotBlank() }?.let { ip ->
+                        Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                stringResource(R.string.tvlink_host_address, ip, host.port),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            IconButton(
+                                onClick = { copyHostAddress(context, ip, host.port) },
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .tvFocusAffordance(shape = CircleShape),
+                            ) {
+                                Icon(
+                                    Icons.Filled.ContentCopy,
+                                    contentDescription = stringResource(R.string.tvlink_copy_address),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(10.dp))
                     Text(
                         pin,
@@ -383,6 +451,38 @@ fun TvLinkScreen(
             onDismiss = { showSleep = false },
         )
     }
+
+    confirmUnpair?.let { (id, name) ->
+        ConfirmDeleteDialog(
+            title = stringResource(R.string.tvlink_unpair_title),
+            text = stringResource(R.string.tvlink_unpair_confirm, name),
+            confirmLabel = stringResource(R.string.tvlink_revoke),
+            onConfirm = {
+                confirmUnpair = null
+                viewModel.unpair(id)
+            },
+            onDismiss = { confirmUnpair = null },
+        )
+    }
+
+    confirmRevoke?.let { (id, name) ->
+        ConfirmDeleteDialog(
+            title = stringResource(R.string.tvlink_revoke_title),
+            text = stringResource(R.string.tvlink_revoke_confirm, name),
+            confirmLabel = stringResource(R.string.tvlink_revoke),
+            onConfirm = {
+                confirmRevoke = null
+                viewModel.revoke(id)
+            },
+            onDismiss = { confirmRevoke = null },
+        )
+    }
+}
+
+private fun copyHostAddress(context: Context, ip: String, port: Int) {
+    val cm = context.getSystemService(ClipboardManager::class.java) ?: return
+    cm.setPrimaryClip(ClipData.newPlainText("TV Link", "$ip:$port"))
+    Toast.makeText(context, R.string.tvlink_address_copied, Toast.LENGTH_SHORT).show()
 }
 
 /** ¿Llegó la app por Play? Es la señal de que la ficha existe y el

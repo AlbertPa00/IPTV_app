@@ -6,29 +6,107 @@ Cada entrada describe el cambio orientado a usuario, no el detalle técnico.
 ## [Unreleased]
 
 ### Añadido
+- Las teclas de medios del mando funcionan en toda la app en TV: ⏯
+  pausa/reanuda y CH± cambia de canal desde el catálogo, la guía o los
+  ajustes — antes sólo respondían dentro del reproductor, así que pausar
+  mientras se navega era prácticamente imposible.
+- Acceso directo "sonando ahora" al final del riel lateral en TV: cuando
+  el audio sigue en segundo plano muestra el canal en curso, con click en
+  el nombre para volver al vídeo y botón de pausa/reanudar — el
+  mini-reproductor inferior seguía siendo difícil de enfocar con el D-pad.
+- Botón «Parar» en el acceso directo y en la barra «sonando ahora» en TV
+  para detener la reproducción en segundo plano sin volver al reproductor;
+  pulsar Atrás en Inicio con reproducción activa vuelve al vídeo.
+- Botón «Abrir en otra app» en el reproductor cuando falla un formato o
+  códec no compatible, aviso visual breve al cambiar la relación de aspecto
+  y fondo atenuado con autodesplazamiento al canal actual en el panel lateral.
+- Botón de deshacer al ocultar un canal desde TV en directo y chip rápido
+  para quitar los filtros manteniendo la búsqueda activa cuando no hay
+  resultados en el ámbito elegido.
+- Botón para descartar descargas fallidas y aviso inmediato si una descarga
+  queda en espera de Wi-Fi estando con datos móviles.
+- Dirección IP y puerto visibles en el host de TV Link (y en el diálogo del
+  PIN) con botón de copia al portapapeles, además de botón para cancelar un
+  intento de conexión en curso.
+
+### Cambiado
+- La guía EPG carga por páginas: pinta los primeros canales al instante en
+  fuentes grandes en lugar de esperar al recorrido completo de la lista.
+- Un canal colgado se recupera al doble de rápido: el vigía de reproducción
+  detecta el cuelgue cuando el búfer deja de moverse (~10 s sin datos) en
+  lugar de esperar 20 s fijos, y ya no reinicia streams que se están
+  recuperando despacio aunque el búfer siga creciendo.
+- Rendimiento en TV: las filas del catálogo y de la guía ya no se
+  recomponen cada 30 s (sólo se redibuja la barra del programa), los
+  formatos de hora se reutilizan en vez de crearse por fila, los logos
+  animados se quedan en su primer fotograma, la animación de foco es más
+  corta y las pestañas visitadas pausan su consulta a la EPG en segundo
+  plano.
+- El campo de búsqueda en TV ahora enfoca automáticamente al abrirse, añade
+  botón de limpiar y conserva el texto escrito al pulsar Atrás; en
+  catálogo y móvil, pulsar Atrás limpia primero la búsqueda activa.
+- Al añadir una fuente nueva se activa automáticamente; la preferencia «Sólo
+  Wi-Fi» se reaplica al instante sobre descargas en cola; los errores de
+  descarga y de reproducción en TV Link se muestran localizados y las
+  confirmaciones destructivas destacan el botón de eliminar.
+- En el reproductor de TV, las flechas izquierda/derecha avanzan o
+  retroceden 10 s en contenido bajo demanda, los controles se ocultan tras
+  inactividad mientras reproduce y la pantalla sólo permanece encendida
+  cuando el vídeo está activo.
+- En TV Link, el mando remoto muestra etiquetas e iconos claros en dos filas,
+  permite desvincular o revocar dispositivos con confirmación y abre
+  automáticamente el reproductor en la TV al enviarle contenido (pausando
+  el dispositivo emisor en los handoffs).
+
+### Corregido
+- Conectar Chromecast en mitad de la reproducción ya transfiere el stream
+  en curso sin requerir un cambio de canal previo, comparte estado único en
+  toda la app y mantiene accesible el selector de pistas durante la emisión.
+- La búsqueda ya no muestra canales ocultos, el filtro de categorías ignora
+  tildes y usa teclado TV, los cambios de fuente reinician filtros/estado en
+  catálogo y guía, el emparejado XMLTV conserva la asociación al renombrar
+  canales y «Seguir viendo» separa episodios en Series y películas en VOD.
+- El reproductor respeta el foco de audio de Android, recupera reintentos
+  sobre canales faltantes o bloqueados sin quedarse cargando indefinidamente
+  y el riel lateral en TV permite usar los chips de filtro con D-pad.
+- Al fallar o cancelar un alta Xtream se limpia la fuente huérfana y al
+  desactivar el PIN parental se desbloquean las categorías de todas las
+  fuentes.
+- El catálogo remoto de TV Link deja de atascarse tras las primeras páginas,
+  no duplica peticiones al abrirse, oculta la pestaña incompleta de Series y
+  acepta teclado URL/hostname en conexión manual y contraseña visible al
+  añadir fuente.
+
+## [2.0.0] - 2026-11-09
+
+### Añadido
 - Botón de pistas (audio, subtítulos y calidad de vídeo) en la barra de
   controles del reproductor en TV: antes sólo era accesible con la tecla
   MENU, que muchos mandos de Android TV no tienen; ahora se alcanza con OK.
 - Línea temporal arrastrable en el mando del móvil: con una TV vinculada y
   contenido bajo demanda en reproducción, la barra de progreso permite
   saltar a cualquier punto arrastrando, con hora actual y duración total.
-
-### Corregido
-- En la ficha de una serie en TV el mando no bajaba a la lista de
-  episodios: las zonas enfocables van ahora en bloques separados y filas y
-  chips muestran borde y escala al recibir el foco, igual que el resto del
-  catálogo.
-- Fluidez en TV: al mantener una flecha del mando durante la reproducción
-  la pantalla se recomponía por cada pulsación; las pestañas ocultas del
-  menú se seguían midiendo aunque no se vieran; y cada imagen nueva del
-  catálogo lanzaba un fundido. Los tres costes desaparecen — la navegación
-  con mando es más fluida en televisores modestos.
-- Con el diálogo de pistas abierto en TV, las flechas del mando se
-  enrutaban a zapping en vez de a la lista: el diálogo no se podía
-  navegar y las secciones de audio/subtítulos quedaban fuera de vista.
-  Las teclas pasan ahora al diálogo y cada fila muestra borde de foco.
-
-### Añadido
+- Línea temporal en el reproductor de TV para películas y episodios:
+  bajando con el mando desde los botones se enfoca la barra de progreso
+  (con posición, duración y tramo bufferizado) y las flechas mueven el
+  salto previsto en pasos de 10 s — el seek se confirma al soltar, con OK
+  o al perder el foco, sin encadenar un buffering por pulsación.
+- Relación de aspecto en el reproductor de TV: el menú contextual ofrece
+  Ajustar/Rellenar/Zoom y lo cicla sin cerrarse, igual que el botón de la
+  versión táctil — aplica a directos (canales 4:3) y a contenido bajo
+  demanda.
+- Mini-reproductor en TV: al salir del reproductor con ATRÁS el audio
+  seguía sonando sin indicador ni control; ahora una barra sobre el menú
+  muestra qué suena, pausa/reanuda la sesión y devuelve al vídeo con un
+  click.
+- Búsqueda usable con el mando: en TV los buscadores del catálogo ya no
+  abren el teclado en pantalla al recibir el foco — son una fila que al
+  pulsar OK abre un diálogo donde el texto filtra en vivo (Cancelar o
+  ATRÁS restaura el texto anterior). Lo mismo en el buscador del catálogo
+  remoto de una TV vinculada.
+- Botón "Más opciones" en la barra de controles del reproductor en TV:
+  abre el mismo menú contextual que la tecla MENU (guía, relación de
+  aspecto, temporizador…), que muchos mandos de Android TV no traen.
 - "Instalar la app en la TV" en la pantalla de Dispositivos: abre la
   ficha de Google Play para usar «Instalar en más dispositivos» y enviar
   la app a la Android TV que comparte la misma cuenta de Google. El
@@ -97,6 +175,37 @@ Cada entrada describe el cambio orientado a usuario, no el detalle técnico.
   decodificar marcadas como "no compatible".
 
 ### Corregido
+- Los subtítulos seleccionados en el diálogo de pistas no se pintaban en
+  TV (la superficie Compose no los renderizaba): con la nueva superficie
+  del reproductor de TV el texto se muestra como en móvil.
+- El número de canal con las teclas numéricas no hacía nada si la lista
+  de canales no se había abierto antes en esa sesión: ahora se resuelve
+  contra el orden del proveedor (una vez abierta la lista, filtrada o no,
+  su numeración sigue siendo la referencia).
+- En la vista "Todos" de TV en directo no había forma de llegar a las
+  acciones de un canal (renombrar, ocultar, ver en la TV): el menú se
+  abría sólo con pulsación larga, gesto que no existe con el mando — el
+  botón ⋮ se muestra ahora en todas las tarjetas en TV.
+- En la ficha de una serie en TV el mando no bajaba a la lista de
+  episodios: las zonas enfocables van ahora en bloques separados y filas y
+  chips muestran borde y escala al recibir el foco, igual que el resto del
+  catálogo.
+- Fluidez en TV: al mantener una flecha del mando durante la reproducción
+  la pantalla se recomponía por cada pulsación; las pestañas ocultas del
+  menú se seguían midiendo aunque no se vieran; y cada imagen nueva del
+  catálogo lanzaba un fundido. Los tres costes desaparecen — la navegación
+  con mando es más fluida en televisores modestos.
+- Con el diálogo de pistas abierto en TV, las flechas del mando se
+  enrutaban a zapping en vez de a la lista: el diálogo no se podía
+  navegar y las secciones de audio/subtítulos quedaban fuera de vista.
+  Las teclas pasan ahora al diálogo y cada fila muestra borde de foco.
+- Al emitir a Chromecast los subtítulos elegidos en el móvil no salían en
+  la tele, y el diálogo de pistas durante el cast tampoco los activaba:
+  la selección ahora se lleva al receptor (por idioma, re-aplicándose al
+  cambiar de canal) y elegir subs/audio mientras se emite funciona igual
+  que en local — en streams donde el receptor publica esas pistas.
+- Audio con menos calidad al emitir canales cuyo sonido el Chromecast no
+  decodifica (MP2/AC3): la reconversión a AAC sube de 128k a 192k.
 - Al abrir una película o episodio tras zapear desde un canal en directo
   no se guardaba el punto de reproducción: ahora se registra igual que
   al abrirlo directamente.
@@ -131,8 +240,6 @@ Cada entrada describe el cambio orientado a usuario, no el detalle técnico.
   veían los subtítulos grises y los interruptores): el marco de la app en
   televisor ya fija el color de contenido como hace el Scaffold del móvil
   y toda la pantalla se lee con normalidad.
-
-### Corregido
 - Canales que no llegaban a emitir al Chromecast en cuentas con límite de
   conexiones del proveedor: el móvil ahora suelta su conexión antes de que
   el televisor pida el stream, y si el envío falla la reproducción continúa

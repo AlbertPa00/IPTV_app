@@ -19,6 +19,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.iptv.core.designsystem.R
+import com.iptv.core.designsystem.tv.tvFocusAffordance
 
 @Composable
 fun LoadingState(modifier: Modifier = Modifier) {
@@ -50,18 +51,28 @@ fun ConfirmDeleteDialog(
     text: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    confirmLabel: String = stringResource(R.string.ds_delete),
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Text(text) },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(stringResource(R.string.ds_delete))
+            TextButton(
+                onClick = onConfirm,
+                modifier = Modifier.tvFocusAffordance(),
+            ) {
+                Text(
+                    confirmLabel,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.tvFocusAffordance(),
+            ) {
                 Text(stringResource(R.string.ds_cancel))
             }
         },

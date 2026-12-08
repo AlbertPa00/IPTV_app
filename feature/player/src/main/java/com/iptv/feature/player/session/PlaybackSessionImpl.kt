@@ -4,10 +4,13 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.util.Log
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -104,11 +107,16 @@ class PlaybackSessionImpl @Inject constructor(
     /** URL remota del item en reproducción: el receptor Cast no lee file://. */
     private var remoteUrl: String? = null
 
-    private var channelId: Long = -1L
+    @Volatile private var channelId: Long = -1L
+    @Volatile private var pendingLoadId: Long = -1L
     private var previousChannelId: Long? = null
 
     /** One-shot guard: format errors retry once with a sniffed MIME. */
     private var mimeRetried = false
+
+    /** Serializa arranques/cambios de canal para evitar cargas simultáneas. */
+    private val playLock = Any()
+    private var playJob: Job? = null
 
     /** Vigía de buffering: streams colgados sin error aparente. */
     private var bufferingWatchdog: Job? = null
@@ -141,8 +149,11 @@ class PlaybackSessionImpl @Inject constructor(
                     CastEvent.RemoteActive -> {
                         localPlayer?.pause()
                         castController.remotePlayer?.let { remote ->
-                            _player.value = remote
-                            mediaSession?.player = remote
+                            val wrapped = RemoteTrackSelectionPlayer(remote) { params ->
+                                castController.setRemoteTrackSelection(params)
+                            }
+                            _player.value = wrapped
+                            mediaSession?.player = wrapped
                         }
                         _info.update {
                             it.copy(error = null, showReturnToMobile = false)
@@ -198,17 +209,46 @@ class PlaybackSessionImpl @Inject constructor(
             when (playbackState) {
                 Player.STATE_BUFFERING -> {
                     if (bufferingWatchdog?.isActive != true) {
-                        // Cada caducidad del vigía cuenta como intento: un
-                        // stream colgado que no llega a errorar se recupera.
+                        // Vigía por progreso, no por tiempo fijo: los paneles
+                        // IPTV cuelgan el socket sin enviar ni cerrar, así que
+                        // lo decisivo es si el búfer total se mueve. Cualquier
+                        // cambio (crece al llegar datos o baja al consumirse en
+                        // directo) prueba que el flujo sigue vivo; plano en la
+                        // ventana = conexión muerta → reintento, y cada
+                        // detección cuenta como intento igual que antes.
                         bufferingWatchdog = sessionScope.launch {
+                            var lastBuffered = localPlayer?.totalBufferedDuration
+                                ?.takeIf { it != C.TIME_UNSET } ?: 0L
+                            var stillSince = System.currentTimeMillis()
                             while (true) {
-                                delay(BUFFERING_TIMEOUT_MS)
+                                delay(BUFFER_POLL_MS)
                                 if (isCasting) return@launch
-                                if (!scheduleReconnect()) {
-                                    _info.update {
-                                        it.copy(error = PlaybackErrorKind.TIMEOUT)
+                                val local = localPlayer ?: return@launch
+                                val buffered = local.totalBufferedDuration
+                                    .takeIf { it != C.TIME_UNSET } ?: 0L
+                                val now = System.currentTimeMillis()
+                                when {
+                                    buffered != lastBuffered -> {
+                                        lastBuffered = buffered
+                                        stillSince = now
                                     }
-                                    return@launch
+                                    !local.playWhenReady ||
+                                        reconnectJob?.isActive == true -> {
+                                        // En pausa o durante el backoff del
+                                        // reintento el búfer plano es esperado.
+                                        stillSince = now
+                                    }
+                                    now - stillSince >= BUFFER_STALL_MS -> {
+                                        if (!scheduleReconnect()) {
+                                            _info.update {
+                                                it.copy(
+                                                    error = PlaybackErrorKind.TIMEOUT,
+                                                )
+                                            }
+                                            return@launch
+                                        }
+                                        stillSince = now
+                                    }
                                 }
                             }
                         }
@@ -237,9 +277,14 @@ class PlaybackSessionImpl @Inject constructor(
     // -- API del contrato -------------------------------------------------------
 
     override fun play(channelId: Long) {
-        if (channelId == this.channelId && localPlayer != null) return
-        sessionScope.launch {
-            if (localPlayer == null) loadChannel(channelId) else switchChannel(channelId)
+        synchronized(playLock) {
+            if (channelId == this.channelId && localPlayer != null) return
+            if (channelId == pendingLoadId && playJob?.isActive == true) return
+            pendingLoadId = channelId
+            playJob?.cancel()
+            playJob = sessionScope.launch {
+                if (localPlayer == null) loadChannel(channelId) else switchChannel(channelId)
+            }
         }
     }
 
@@ -250,7 +295,11 @@ class PlaybackSessionImpl @Inject constructor(
         if (index < 0) return
         val nextId = order[Math.floorMod(index + delta, order.size)]
         if (nextId == channelId) return
-        sessionScope.launch { switchChannel(nextId) }
+        synchronized(playLock) {
+            pendingLoadId = nextId
+            playJob?.cancel()
+            playJob = sessionScope.launch { switchChannel(nextId) }
+        }
     }
 
     override fun zapToPrevious() {
@@ -293,6 +342,25 @@ class PlaybackSessionImpl @Inject constructor(
         reconnectJob = null
         reconnectAttempts = 0
         castController.clearReceiverError()
+        val player = _player.value
+        if (player == null) {
+            val targetId = channelId.takeIf { it > 0L } ?: pendingLoadId
+            if (targetId > 0L) {
+                _info.update {
+                    it.copy(
+                        error = null,
+                        reconnectAttempt = null,
+                        showReturnToMobile = false,
+                    )
+                }
+                synchronized(playLock) {
+                    pendingLoadId = targetId
+                    playJob?.cancel()
+                    playJob = sessionScope.launch { loadChannel(targetId) }
+                }
+            }
+            return
+        }
         _info.update {
             it.copy(
                 error = null,
@@ -300,7 +368,6 @@ class PlaybackSessionImpl @Inject constructor(
                 showReturnToMobile = false,
             )
         }
-        val player = _player.value ?: return
         if (player === localPlayer) {
             retryLocalPlayback()
         } else {
@@ -315,6 +382,11 @@ class PlaybackSessionImpl @Inject constructor(
     }
 
     override fun release() {
+        synchronized(playLock) {
+            playJob?.cancel()
+            playJob = null
+            pendingLoadId = -1L
+        }
         // Última escritura de progreso antes de liberar; la lectura de
         // posición ocurre en main y la escritura en IO.
         val np = _nowPlaying.value
@@ -362,6 +434,7 @@ class PlaybackSessionImpl @Inject constructor(
     // -- Carga y cambio de canal -------------------------------------------------
 
     private suspend fun loadChannel(id: Long) {
+        pendingLoadId = id
         val channel = channelDao.findById(id)
         if (channel == null) {
             _info.update { it.copy(error = PlaybackErrorKind.CHANNEL_MISSING) }
@@ -420,6 +493,13 @@ class PlaybackSessionImpl @Inject constructor(
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(DefaultDataSource.Factory(appContext, httpFactory)),
             )
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.CONTENT_TYPE_MOVIE)
+                    .build(),
+                true,
+            )
             .build()
             .also {
                 // WAKE_MODE_NETWORK = WifiLock: evita que el ahorro de energía
@@ -454,7 +534,9 @@ class PlaybackSessionImpl @Inject constructor(
 
         // El player remoto vive en el controller (ámbito de proceso); si ya
         // hay sesión activa se transfiere la reproducción en curso.
+        val spec = castSpec(channel)
         castController.attach(newLocalPlayer)
+        castController.setCurrentMedia(item, spec)
         mediaSession?.let { castController.setMediaSessionToken(it.platformToken) }
         castController.setZapHandler { delta -> playAdjacent(delta) }
         if (castController.isSessionAvailable) {
@@ -463,7 +545,7 @@ class PlaybackSessionImpl @Inject constructor(
                     item,
                     newLocalPlayer.currentPosition.coerceAtLeast(0L),
                     newLocalPlayer.playWhenReady,
-                    castSpec(channel),
+                    spec,
                 )
             }
         }
@@ -494,14 +576,17 @@ class PlaybackSessionImpl @Inject constructor(
         val item = buildMediaItem(channel, isLive)
         mediaItem = item
         remoteUrl = channel.streamUrl
-        val resumeAt = if (isLive) 0L else progressHistory.resumePosition(channel.id)
-        localPlayer?.let { local ->
-            local.setMediaItem(item, resumeAt)
-            local.prepare()
-            if (!isCasting) local.playWhenReady = true
-        }
+        val spec = castSpec(channel)
+        castController.setCurrentMedia(item, spec)
         if (isCasting) {
-            castController.loadOnRemote(item, castSpec(channel))
+            castController.loadOnRemote(item, spec)
+        } else {
+            val resumeAt = if (isLive) 0L else progressHistory.resumePosition(channel.id)
+            localPlayer?.let { local ->
+                local.setMediaItem(item, resumeAt)
+                local.prepare()
+                local.playWhenReady = true
+            }
         }
         progressHistory.start(isLive)
     }
@@ -654,10 +739,14 @@ class PlaybackSessionImpl @Inject constructor(
             val (ua, ref) = headersFor(channel)
             val mime = withContext(Dispatchers.IO) {
                 StreamProber.probe(okHttpClient, url, ua, ref).mimeType
-            } ?: return@launch
+            }
             // El usuario pudo zapear durante el sondeo: sólo se aplica si el
             // item en reproducción sigue siendo el que falló.
             if (mediaItem !== item) return@launch
+            if (mime == null) {
+                _info.update { it.copy(error = PlaybackErrorKind.FORMAT) }
+                return@launch
+            }
             Log.w(TAG, "Retrying playback with sniffed mime $mime")
             mediaItem = item.buildUpon().setMimeType(mime).build()
             retryLocalPlayback()
@@ -708,11 +797,33 @@ class PlaybackSessionImpl @Inject constructor(
 
     // -- Utilidades -------------------------------------------------------------
 
+    /**
+     * Wrapper del player remoto que desvía setTrackSelectionParameters al
+     * [CastController]: RemoteCastPlayer lo ignora (no-op en media3 1.9.x)
+     * y sin el wrapper el diálogo de pistas sería una escritura muerta.
+     * Todo lo demás delega tal cual; el getter devuelve lo último escrito
+     * para que el diálogo conserve la selección entre aperturas.
+     */
+    private class RemoteTrackSelectionPlayer(
+        remote: Player,
+        private val onTrackSelection: (TrackSelectionParameters) -> Unit,
+    ) : ForwardingPlayer(remote) {
+        private var lastParameters: TrackSelectionParameters = TrackSelectionParameters.DEFAULT
+
+        override fun setTrackSelectionParameters(parameters: TrackSelectionParameters) {
+            lastParameters = parameters
+            onTrackSelection(parameters)
+        }
+
+        override fun getTrackSelectionParameters(): TrackSelectionParameters = lastParameters
+    }
+
     private suspend fun headersFor(channel: ChannelEntity): Pair<String, String?> =
         streamHeadersFor(channel, sourceDao.findById(channel.sourceId))
 
     private companion object {
         const val TAG = "IptvPlayback"
-        const val BUFFERING_TIMEOUT_MS = 20_000L
+        const val BUFFER_POLL_MS = 1_000L
+        const val BUFFER_STALL_MS = 10_000L
     }
 }

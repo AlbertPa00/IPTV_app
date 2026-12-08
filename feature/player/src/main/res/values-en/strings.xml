@@ -48,6 +48,9 @@
     <string name="player_track_unsupported">not supported</string>
     <string name="player_track_off">Disable</string>
     <string name="player_aspect_ratio">Aspect ratio</string>
+    <string name="player_aspect_fit">Fit</string>
+    <string name="player_aspect_fill">Fill</string>
+    <string name="player_aspect_zoom">Zoom</string>
     <string name="player_more">More options</string>
     <string name="player_close">Close</string>
     <string name="player_error_locked">Content blocked by parental control</string>
@@ -60,8 +63,10 @@
     <string name="player_brightness">Brightness</string>
     <string name="player_volume">Volume</string>
     <string name="player_download">Download to watch offline</string>
+    <string name="player_download_cancel">Cancel download</string>
     <string name="player_downloaded">Downloaded (tap to delete)</string>
     <string name="player_download_failed">Download failed (tap to retry)</string>
+    <string name="player_open_external">Open in external player</string>
     <string name="player_download_delete_title">Delete download?</string>
     <string name="player_download_delete_confirm">The downloaded file will be removed from this device.</string>
     <string name="player_guide_title">Guide</string>

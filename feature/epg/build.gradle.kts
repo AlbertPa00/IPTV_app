@@ -32,6 +32,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.hilt.lifecycle.viewmodel.compose)
+    implementation(libs.paging.compose)
     implementation(libs.okhttp)
     // En el dispositivo XmlPullParserFactory resuelve al kxml2 interno del
     // framework; el jar de kxml2 embebe org.xmlpull.v1.* y rompe R8, así que

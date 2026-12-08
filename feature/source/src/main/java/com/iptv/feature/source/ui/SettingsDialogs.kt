@@ -296,7 +296,7 @@ internal fun CategoriesDialog(
                             )
                             IconButton(onClick = { onUnhideChannel(slot.entity.id) }) {
                                 Icon(
-                                    Icons.Filled.VisibilityOff,
+                                    Icons.Filled.Visibility,
                                     contentDescription =
                                         stringResource(R.string.category_show),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,

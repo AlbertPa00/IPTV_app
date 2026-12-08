@@ -1,6 +1,7 @@
 package com.iptv.core.common.text
 
 import java.text.Normalizer
+import java.util.Locale
 
 /**
  * Normaliza texto para búsquedas y claves: minúsculas y sin acentos/diacríticos.
@@ -13,6 +14,6 @@ object TextNormalizer {
     fun searchKey(input: String): String =
         Normalizer.normalize(input, Normalizer.Form.NFD)
             .replace(combiningMarks, "")
-            .lowercase()
+            .lowercase(Locale.ROOT)
             .trim()
 }

@@ -155,7 +155,7 @@ class SeriesRepository @Inject constructor(
                     extension = episode.extension,
                 ),
                 logoUrl = episode.imageUrl ?: series.logoUrl,
-                kind = Kinds.VOD,
+                kind = Kinds.SERIES,
                 containerExt = episode.extension,
             )
             val insertedId = channelDao.insert(entity)

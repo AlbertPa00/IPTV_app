@@ -10,12 +10,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -42,7 +44,10 @@ import com.iptv.feature.tvlink.wire.LINK_PORT_FALLBACK
 // -- Estado de conexión, emparejado y diálogos del mando ------------------------
 
 @Composable
-internal fun ConnectionStateCard(connection: TvLinkConnectionState) {
+internal fun ConnectionStateCard(
+    connection: TvLinkConnectionState,
+    onCancel: (() -> Unit)? = null,
+) {
     val text = when (connection.state) {
         TvLinkConnection.DISCONNECTED -> stringResource(R.string.tvlink_scanning)
         TvLinkConnection.CONNECTING -> stringResource(R.string.tvlink_connecting)
@@ -62,14 +67,32 @@ internal fun ConnectionStateCard(connection: TvLinkConnectionState) {
             },
         )
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         if (connection.state == TvLinkConnection.CONNECTING ||
             connection.state == TvLinkConnection.DISCONNECTED
         ) {
             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             Spacer(Modifier.size(10.dp))
         }
-        Text(text, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        if (onCancel != null &&
+            (connection.state == TvLinkConnection.CONNECTING ||
+                connection.state == TvLinkConnection.PIN_REQUIRED)
+        ) {
+            TextButton(
+                onClick = onCancel,
+                modifier = Modifier.tvFocusAffordance(),
+            ) {
+                Text(stringResource(R.string.tvlink_cancel_connect))
+            }
+        }
     }
 }
 
@@ -96,7 +119,13 @@ internal fun PinEntry(onSubmit: (String) -> Unit) {
 }
 
 @Composable
-internal fun DeviceRow(name: String, subtitle: String, onClick: () -> Unit) {
+internal fun DeviceRow(
+    name: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    isPaired: Boolean = false,
+    onUnpair: (() -> Unit)? = null,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -110,10 +139,30 @@ internal fun DeviceRow(name: String, subtitle: String, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.bodyLarge)
             Text(
-                subtitle,
+                if (isPaired) {
+                    "$subtitle · ${stringResource(R.string.tvlink_paired_online)}"
+                } else {
+                    subtitle
+                },
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (isPaired) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
             )
+        }
+        if (onUnpair != null) {
+            IconButton(
+                onClick = onUnpair,
+                modifier = Modifier.tvFocusAffordance(),
+            ) {
+                Icon(
+                    Icons.Filled.LinkOff,
+                    contentDescription = stringResource(R.string.tvlink_revoke),
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            }
         }
     }
 }
@@ -164,7 +213,7 @@ internal fun ManualDialog(onConnect: (String, Int) -> Unit, onDismiss: () -> Uni
                     value = host,
                     onValueChange = { host = it },
                     label = { Text(stringResource(R.string.tvlink_manual_host)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     singleLine = true,
                 )
                 Spacer(Modifier.height(8.dp))

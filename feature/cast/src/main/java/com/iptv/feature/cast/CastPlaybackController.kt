@@ -8,6 +8,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters
 import com.google.android.gms.cast.Cast
 import com.google.android.gms.cast.MediaError
 import com.google.android.gms.cast.framework.CastContext
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -65,6 +67,9 @@ internal class CastPlaybackController @Inject constructor(
     private var lastItem: MediaItem? = null
     private var lastSpec: CastStreamSpec? = null
 
+    /** Selección deseada de pistas en el receptor (subs/audio). */
+    private val trackManager = CastTrackManager()
+
     private var castTransferPending = false
     private var castTransferPlayWhenReady = false
     private var activeCastHlsMode: String? = null
@@ -73,7 +78,9 @@ internal class CastPlaybackController @Inject constructor(
     /** Posición local guardada al detener la reproducción para transferir. */
     private var pendingResumePositionMs: Long? = null
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var scope = newScope()
+
+    private fun newScope() = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val _volume = MutableStateFlow(1f)
     override val volume = _volume.asStateFlow()
@@ -87,6 +94,7 @@ internal class CastPlaybackController @Inject constructor(
 
     /** Crea el RemoteCastPlayer de proceso si hace falta y engancha listeners. */
     override fun attach(local: Player) {
+        if (!scope.isActive) scope = newScope()
         localPlayer = local
         val created = CastPlayerRuntime.castPlayer(appContext)
         if (created == null) {
@@ -95,8 +103,12 @@ internal class CastPlaybackController @Inject constructor(
         }
         castPlayer = created
         castContext = CastPlayerRuntime.castContext()
+        created.removeListener(castListener)
         created.addListener(castListener)
         created.setSessionAvailabilityListener(sessionAvailabilityListener)
+        castContext?.sessionManager?.removeSessionManagerListener(
+            castSessionListener, CastSession::class.java,
+        )
         castContext?.sessionManager?.addSessionManagerListener(
             castSessionListener, CastSession::class.java,
         )
@@ -111,6 +123,7 @@ internal class CastPlaybackController @Inject constructor(
         localPlayer = null
         onZap = null
         CastProxyRuntime.onZap = null
+        trackManager.detach()
         observedMediaClient?.unregisterCallback(receiverErrorCallback)
         observedMediaClient = null
         observedCastSession?.removeCastListener(castDeviceListener)
@@ -175,9 +188,17 @@ internal class CastPlaybackController @Inject constructor(
         // para el receptor: los paneles con límite de una conexión rechazan
         // la segunda y el Cast nunca llega a arrancar. Si la transferencia
         // falla, LocalResume reanuda en pendingResumePositionMs.
+        // Fotografía la selección local antes del stop(): stop() limpia
+        // currentTracks y con ellos la intención (subs, idioma de audio).
+        localPlayer?.let { trackManager.captureLocalSelection(it) }
         pendingResumePositionMs = positionMs
         localPlayer?.stop()
         applyCastItem(item, positionMs, playWhenReady, spec)
+    }
+
+    override fun setCurrentMedia(item: MediaItem, spec: CastStreamSpec) {
+        lastItem = item
+        lastSpec = spec
     }
 
     /** Recarga el item en el receptor (zapping con sesión activa). */
@@ -186,6 +207,8 @@ internal class CastPlaybackController @Inject constructor(
         lastSpec = spec
         transcodeEscalated = false
         activeCastHlsMode = null
+        castTransferPending = true
+        _uiState.update { it.copy(transferPending = true, receiverError = null) }
         applyCastItem(item, positionMs = 0L, playWhenReady = true, spec)
     }
 
@@ -339,6 +362,7 @@ internal class CastPlaybackController @Inject constructor(
         val wasCasting = _uiState.value.casting
         val wasPending = castTransferPending
         castTransferPending = false
+        trackManager.detach()
         CastPlayerRuntime.clearLoaded()
         CastProxyRuntime.stop(appContext)
         _uiState.update {
@@ -351,6 +375,10 @@ internal class CastPlaybackController @Inject constructor(
             positionMs = pendingResumePositionMs,
         ))
         runCatching { castContext?.sessionManager?.endCurrentSession(true) }
+    }
+
+    override fun setRemoteTrackSelection(parameters: TrackSelectionParameters) {
+        trackManager.updateFromParameters(parameters)
     }
 
     override fun clearReceiverError() {
@@ -404,6 +432,7 @@ internal class CastPlaybackController @Inject constructor(
             if (activeCastHlsMode == "r" && !transcodeEscalated) {
                 transcodeEscalated = true
                 castTransferPending = true
+                _uiState.update { it.copy(transferPending = true) }
                 Log.w(TAG, "Retrying cast with audio transcode")
                 scope.launch {
                     lastItem?.let { item ->
@@ -450,6 +479,7 @@ internal class CastPlaybackController @Inject constructor(
         val wasCasting = _uiState.value.casting
         val wasPending = castTransferPending
         castTransferPending = false
+        trackManager.detach()
         CastPlayerRuntime.clearLoaded()
         CastProxyRuntime.stop(appContext)
         _uiState.update {
@@ -484,6 +514,7 @@ internal class CastPlaybackController @Inject constructor(
             )
         }
         _events.tryEmit(CastEvent.RemoteActive)
+        trackManager.applyNow()
     }
 
     private val castSessionListener = object : SessionManagerListener<CastSession> {
@@ -526,6 +557,11 @@ internal class CastPlaybackController @Inject constructor(
             Log.e(TAG, "Receiver media error: $detail")
             _uiState.update { it.copy(receiverError = detail) }
         }
+
+        override fun onStatusUpdated() {
+            // mediaTracks/activeTrackIds nuevos: reaplica la selección.
+            trackManager.onStatusUpdated()
+        }
     }
 
     private fun observeReceiverErrors() {
@@ -544,6 +580,7 @@ internal class CastPlaybackController @Inject constructor(
             client.registerCallback(receiverErrorCallback)
             observedMediaClient = client
         }
+        trackManager.attach(client)
     }
 
     private companion object {

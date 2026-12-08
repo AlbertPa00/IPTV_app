@@ -58,7 +58,7 @@ class DownloadWorker @AssistedInject constructor(
                 )
                 Result.retry()
             } else {
-                markFailed(download, "Sin conexión estable")
+                markFailed(download, context.getString(R.string.download_error_network))
                 Result.failure()
             }
         }
@@ -83,7 +83,7 @@ class DownloadWorker @AssistedInject constructor(
                 if (response.code == HTTP_RANGE_NOT_SATISFIABLE && resumeAt > 0) {
                     files.final.delete()
                     if (!files.part.renameTo(files.final)) {
-                        markFailed(download, "No se pudo guardar el archivo")
+                        markFailed(download, context.getString(R.string.download_error_save))
                         return@withContext Result.failure()
                     }
                     downloadDao.updateDone(
@@ -102,7 +102,7 @@ class DownloadWorker @AssistedInject constructor(
             val total = if (resumed) resumeAt + chunk else chunk
 
             if (total > 0 && StatFs(context.filesDir.path).availableBytes < total - resumeAt) {
-                markFailed(download, "Sin espacio en el dispositivo")
+                markFailed(download, context.getString(R.string.download_error_no_space))
                 return@withContext Result.failure()
             }
 
@@ -137,9 +137,13 @@ class DownloadWorker @AssistedInject constructor(
                     }
                 }
                 out.flush()
-                if (total > 0 && written < total) throw IOException("Descarga truncada")
+                if (total > 0 && written < total) {
+                    throw IOException(context.getString(R.string.download_error_truncated))
+                }
                 files.final.delete()
-                if (!files.part.renameTo(files.final)) throw IOException("No se pudo guardar el archivo")
+                if (!files.part.renameTo(files.final)) {
+                    throw IOException(context.getString(R.string.download_error_save))
+                }
                 downloadDao.updateDone(
                     download.id, DownloadStatus.DONE, files.final.absolutePath,
                     null, written, total, System.currentTimeMillis(),

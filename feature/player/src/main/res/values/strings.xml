@@ -48,6 +48,9 @@
     <string name="player_track_unsupported">no compatible</string>
     <string name="player_track_off">Desactivar</string>
     <string name="player_aspect_ratio">Relación de aspecto</string>
+    <string name="player_aspect_fit">Ajustar</string>
+    <string name="player_aspect_fill">Rellenar</string>
+    <string name="player_aspect_zoom">Zoom</string>
     <string name="player_more">Más opciones</string>
     <string name="player_close">Cerrar</string>
     <string name="player_error_locked">Contenido bloqueado por el control parental</string>
@@ -60,8 +63,10 @@
     <string name="player_brightness">Brillo</string>
     <string name="player_volume">Volumen</string>
     <string name="player_download">Descargar para ver sin conexión</string>
+    <string name="player_download_cancel">Cancelar descarga</string>
     <string name="player_downloaded">Descargado (toca para eliminar)</string>
     <string name="player_download_failed">Descarga fallida (toca para reintentar)</string>
+    <string name="player_open_external">Abrir en reproductor externo</string>
     <string name="player_download_delete_title">¿Eliminar descarga?</string>
     <string name="player_download_delete_confirm">Se borrará el fichero descargado de este dispositivo.</string>
     <string name="player_guide_title">Guía</string>

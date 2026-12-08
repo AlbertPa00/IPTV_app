@@ -2,6 +2,7 @@ package com.iptv.feature.tvlink.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,10 +16,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -39,13 +44,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.iptv.core.common.tvlink.RemoteChannel
 import com.iptv.core.common.tvlink.RemoteSession
 import com.iptv.core.designsystem.components.IptvAsyncImage
+import com.iptv.core.designsystem.tv.LocalIsTv
+import com.iptv.core.designsystem.tv.TvSearchField
 import com.iptv.core.designsystem.tv.tvFocusAffordance
 import com.iptv.feature.tvlink.R
 import kotlinx.coroutines.delay
@@ -70,11 +79,16 @@ internal fun RemoteCatalogPanel(
     var query by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
-    // Un solo origen de peticiones: cualquier cambio de filtro o el texto
-    // (con debounce corto) recarga la primera página en el host.
-    LaunchedEffect(kind, group, favOnly, query) {
-        delay(300)
-        remote.browseCatalog(kind, query.ifBlank { null }, group, favOnly, offset = 0)
+    // Un solo origen de peticiones: cambiar de filtro recarga al instante y
+    // teclear aplica un debounce de 300 ms sin disparar duplicados.
+    val trimmedQuery = query.trim()
+    var lastQuery by remember { mutableStateOf(trimmedQuery) }
+    LaunchedEffect(kind, group, favOnly, trimmedQuery) {
+        if (trimmedQuery != lastQuery) {
+            lastQuery = trimmedQuery
+            delay(300)
+        }
+        remote.browseCatalog(kind, trimmedQuery.ifBlank { null }, group, favOnly, offset = 0)
     }
 
     // Carga la página siguiente al acercarse al final de la lista.
@@ -113,11 +127,14 @@ internal fun RemoteCatalogPanel(
             )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // Series se omiten en el catálogo remoto hasta soportar selección de episodio.
             val kinds = listOf(
                 "LIVE" to R.string.tvlink_catalog_live,
                 "VOD" to R.string.tvlink_catalog_vod,
-                "SERIES" to R.string.tvlink_catalog_series,
             )
             kinds.forEach { (k, label) ->
                 FilterChip(
@@ -143,14 +160,41 @@ internal fun RemoteCatalogPanel(
         }
 
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            placeholder = { Text(stringResource(R.string.tvlink_catalog_search)) },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-        )
+        if (LocalIsTv.current) {
+            // Una TV actuando de mando navega con D-pad: el campo crudo
+            // abriría el IME al recibir el foco; la fila aplaza el
+            // teclado al diálogo que se abre con OK.
+            TvSearchField(
+                value = query,
+                onValueChange = { query = it },
+                hint = stringResource(R.string.tvlink_catalog_search),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            val keyboard = LocalSoftwareKeyboardController.current
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                placeholder = { Text(stringResource(R.string.tvlink_catalog_search)) },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = if (query.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.tvlink_clear_search),
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+            )
+        }
 
         if (catalog.groups.size > 1) {
             Spacer(Modifier.height(8.dp))

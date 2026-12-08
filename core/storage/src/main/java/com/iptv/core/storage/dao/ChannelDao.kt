@@ -80,7 +80,8 @@ interface ChannelDao {
         "SELECT c.* FROM channels c WHERE c.id IN " +
             "(SELECT rowid FROM channels_fts WHERE channels_fts MATCH :match) " +
             "AND c.sourceId = :sourceId AND c.kind = :kind " +
-            "AND c.externalId NOT LIKE 'episode:%' AND " +
+            "AND c.externalId NOT LIKE 'episode:%' " +
+            "AND c.hidden = 0 AND " +
             "(c.categoryId IS NULL OR c.categoryId NOT IN " +
             "(SELECT id FROM categories WHERE isLocked = 1 OR hidden = 1)) " +
             "ORDER BY c.sortOrder, c.name",

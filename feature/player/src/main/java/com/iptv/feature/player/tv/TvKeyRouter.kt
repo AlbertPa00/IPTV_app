@@ -180,15 +180,23 @@ private fun routeTvKeyDown(key: TvKey, ctx: TvInputContext): TvKeyResult {
         }
 
         TvKeys.DPAD_LEFT -> when (ctx.overlay) {
-            TvOverlay.NONE, TvOverlay.INFO -> TvKeyResult.Perform(TvAction.OpenRail)
-            TvOverlay.RAIL -> TvKeyResult.Perform(TvAction.CloseOverlay)
+            TvOverlay.NONE, TvOverlay.INFO -> if (ctx.isLive) {
+                TvKeyResult.Perform(TvAction.OpenRail)
+            } else {
+                seekOrIgnore(ctx, -10_000L)
+            }
+            TvOverlay.RAIL -> TvKeyResult.Ignore
             TvOverlay.NUMBER_OSD -> TvKeyResult.Consume
             else -> TvKeyResult.Ignore
         }
 
         TvKeys.DPAD_RIGHT -> when (ctx.overlay) {
-            TvOverlay.NONE, TvOverlay.INFO -> TvKeyResult.Perform(TvAction.OpenInfo)
-            TvOverlay.RAIL -> TvKeyResult.Consume
+            TvOverlay.NONE, TvOverlay.INFO -> if (ctx.isLive) {
+                TvKeyResult.Perform(TvAction.OpenInfo)
+            } else {
+                seekOrIgnore(ctx, 10_000L)
+            }
+            TvOverlay.RAIL -> TvKeyResult.Ignore
             TvOverlay.NUMBER_OSD -> TvKeyResult.Consume
             else -> TvKeyResult.Ignore
         }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Movie
@@ -49,6 +50,8 @@ private val MENU_WIDTH = 340.dp
 fun TvMenuOverlay(
     channelName: String,
     isFavorite: Boolean,
+    aspectModeLabel: String,
+    onCycleAspect: () -> Unit,
     onOpenRail: () -> Unit,
     onOpenGuide: () -> Unit,
     onBrowse: () -> Unit,
@@ -109,6 +112,14 @@ fun TvMenuOverlay(
                 label = stringResource(R.string.player_tracks),
                 onClick = onOpenTracks,
             )
+            // El menú sigue abierto al ciclar: el usuario ve el efecto del
+            // modo detrás del panel (FIT → FILL → ZOOM), igual que en táctil.
+            TvMenuItem(
+                icon = Icons.Filled.AspectRatio,
+                label = stringResource(R.string.player_aspect_ratio),
+                trailing = aspectModeLabel,
+                onClick = onCycleAspect,
+            )
             TvMenuItem(
                 icon = Icons.Filled.Bedtime,
                 label = stringResource(R.string.player_sleep_timer),
@@ -131,6 +142,7 @@ private fun TvMenuItem(
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
     tint: Color = Color.White,
+    trailing: String? = null,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -158,7 +170,17 @@ private fun TvMenuItem(
             text = label,
             color = Color.White,
             style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
+        if (trailing != null) {
+            Text(
+                text = trailing,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         Spacer(Modifier.width(4.dp))
     }
 }

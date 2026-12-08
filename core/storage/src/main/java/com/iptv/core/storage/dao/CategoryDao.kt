@@ -50,6 +50,9 @@ interface CategoryDao {
     @Query("UPDATE categories SET isLocked = 0 WHERE sourceId = :sourceId")
     suspend fun unlockAll(sourceId: Long)
 
+    @Query("UPDATE categories SET isLocked = 0")
+    suspend fun unlockAllSources()
+
     @Query("DELETE FROM categories WHERE sourceId = :sourceId")
     suspend fun deleteBySource(sourceId: Long)
 

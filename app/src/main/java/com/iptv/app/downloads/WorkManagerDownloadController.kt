@@ -1,6 +1,7 @@
 package com.iptv.app.downloads
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.os.Handler
 import android.widget.Toast
 import androidx.work.Constraints
@@ -87,6 +88,13 @@ class WorkManagerDownloadController @Inject constructor(
         val id = downloadDao.upsert(row)
         if (!isSegmented) {
             enqueueWork(row.copy(id = if (row.id == 0L) id else row.id), ExistingWorkPolicy.REPLACE)
+            val cm = context.getSystemService(ConnectivityManager::class.java)
+            if (prefs.isDownloadsWifiOnly() && cm?.isActiveNetworkMetered == true) {
+                val message = context.getString(R.string.download_waiting_wifi)
+                Handler(context.mainLooper).post {
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 
@@ -125,22 +133,40 @@ class WorkManagerDownloadController @Inject constructor(
         downloadDao.all().forEach { delete(it.id) }
     }
 
+    override suspend fun reapplyConstraints() {
+        val wifiOnly = prefs.isDownloadsWifiOnly()
+        downloadDao.all()
+            .filter {
+                it.status == DownloadStatus.QUEUED ||
+                    (wifiOnly && it.status == DownloadStatus.DOWNLOADING)
+            }
+            .forEach { enqueueWork(it, ExistingWorkPolicy.REPLACE) }
+    }
+
     /**
      * Arranque de la app: re-encola descargas interrumpidas (proceso muerto,
-     * reinicio) y borra filas cuyo canal ya no existe.
+     * reinicio) y borra filas cuyo fichero o canal pendiente ya no existe.
      */
     suspend fun reconcile() {
         val downloads = downloadDao.all()
+        val removed = HashSet<Long>()
         downloads.forEach { download ->
             val channelGone = channelDao.findById(download.channelId) == null
             val fileGone = download.status == DownloadStatus.DONE &&
                 download.localPath?.let { java.io.File(it).exists() } != true
-            if (channelGone || fileGone) delete(download.id)
+            // Si ya terminó, conserva el fichero offline aunque el proveedor
+            // haya retirado el título del catálogo.
+            val shouldDelete = if (download.status == DownloadStatus.DONE) fileGone else channelGone
+            if (shouldDelete) {
+                delete(download.id)
+                removed += download.id
+            }
         }
         // KEEP: WorkManager ya reprograma lo que estaba vivo al morir el
         // proceso; sólo se re-encola lo que quedó colgado sin work asociado.
         downloads.filter {
-            it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING
+            it.id !in removed &&
+                (it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING)
         }.forEach { enqueueWork(it, ExistingWorkPolicy.KEEP) }
     }
 

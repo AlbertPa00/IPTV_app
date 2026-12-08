@@ -123,10 +123,13 @@ fun VodCatalogScreen(
         if (content.loadState.refresh !is LoadState.Loading) pulledRefresh = false
     }
 
-    // "Ver todo" es un modo interno de la pantalla: Atrás vuelve a los
-    // carruseles en lugar de salir de la sección. Una pestaña oculta (keep
-    // alive) no debe capturar el gesto.
-    BackHandler(enabled = active && state.grid != null) { viewModel.closeGrid() }
+    // "Ver todo" y búsqueda activa son estados internos de la pantalla:
+    // Atrás limpia la búsqueda o vuelve a los carruseles en lugar de salir.
+    // Una pestaña oculta (keep alive) no debe capturar el gesto.
+    BackHandler(enabled = active && state.query.isNotBlank()) { viewModel.onQueryChange("") }
+    BackHandler(enabled = active && state.grid != null && state.query.isBlank()) {
+        viewModel.closeGrid()
+    }
 
     // El mismo refresco lo dispara el pull-to-refresh táctil o el botón de
     // la cabecera que aparece en TV (donde no hay gesto de arrastre).
@@ -477,7 +480,7 @@ private fun GridMode(
             IconButton(onClick = onBack) {
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.catalog_all_categories),
+                    contentDescription = stringResource(R.string.details_back),
                     tint = Color.White,
                 )
             }
@@ -493,6 +496,16 @@ private fun GridMode(
         Box(Modifier.weight(1f)) {
             if (content.loadState.refresh is LoadState.Loading && content.itemCount == 0) {
                 LoadingState()
+            } else if (content.itemCount == 0) {
+                EmptyState(
+                    text = stringResource(
+                        when (grid) {
+                            is VodCatalogViewModel.Grid.Favorites -> R.string.catalog_empty_favorites
+                            is VodCatalogViewModel.Grid.Downloads -> R.string.catalog_downloads_empty
+                            else -> emptyMessageFor(kind)
+                        },
+                    ),
+                )
             } else {
                 // Los descargados se listan con su progreso y reproducen
                 // directo (un episodio no tiene ficha); el menú de descarga
@@ -509,9 +522,14 @@ private fun GridMode(
                     )
                 } else {
                     val withMenu = kind == ContentKind.MOVIES
+                    val cardClick = if (grid is VodCatalogViewModel.Grid.ContinueWatching) {
+                        onResumeItem ?: onItemClick
+                    } else {
+                        onItemClick
+                    }
                     PosterGrid(
                         content = content,
-                        onClick = onItemClick,
+                        onClick = cardClick,
                         onToggleFavorite = onToggleFavorite,
                         favOverride = favOverride,
                         downloads = downloads,

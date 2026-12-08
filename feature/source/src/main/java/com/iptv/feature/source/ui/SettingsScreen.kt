@@ -197,7 +197,7 @@ fun SettingsScreen(
             )
         }
 
-        if (settings.categories.isNotEmpty()) {
+        if (settings.categories.isNotEmpty() || settings.hiddenChannels.isNotEmpty()) {
             item {
                 TextButton(
                     onClick = settingsViewModel::onManageCategoriesClick,

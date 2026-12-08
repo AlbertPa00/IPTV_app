@@ -1,6 +1,7 @@
 package com.iptv.feature.catalog.ui
 
 import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,22 +39,30 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,6 +92,7 @@ import com.iptv.feature.catalog.R
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
@@ -96,12 +106,21 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 fun LiveTvScreen(
     onChannelClick: (Long) -> Unit,
     onContentReady: () -> Unit = {},
+    active: Boolean = true,
     viewModel: LiveTvViewModel = hiltViewModel(),
 ) {
     val filters by viewModel.filters.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle()
     val languages by viewModel.languages.collectAsStateWithLifecycle()
-    val guideByChannel by viewModel.guideByChannel.collectAsStateWithLifecycle()
+    // Con la pestaña oculta (keepComposed) no se suscribe la guía: tras ~5 s
+    // su WhileSubscribed corta y la consulta periódica queda en pausa —
+    // sin ella cada pestaña visitada seguía consultando Room en segundo
+    // plano. Al volver, la pestaña retoma la suscripción como al abrirla.
+    val guideByChannel by if (active) {
+        viewModel.guideByChannel.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(emptyMap<Long, GuideRow>()) }
+    }
     val programmeHits by viewModel.programmeResults.collectAsStateWithLifecycle()
     val favOverride = viewModel::favOverride
     val showQuickHint by viewModel.showQuickHint.collectAsStateWithLifecycle()
@@ -109,6 +128,10 @@ fun LiveTvScreen(
     val content = viewModel.channels.collectAsLazyPagingItems()
     val reorderScope by viewModel.reorderScope.collectAsStateWithLifecycle()
     val remoteTvName by viewModel.remoteTvName.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+    val hiddenMessage = stringResource(R.string.catalog_channel_hidden)
+    val undoLabel = stringResource(R.string.catalog_undo)
     var showLanguagePicker by remember { mutableStateOf(false) }
     var showCategoryPicker by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<ChannelEntity?>(null) }
@@ -127,20 +150,29 @@ fun LiveTvScreen(
             }
         }
     }
-    val now by produceState(System.currentTimeMillis()) {
-        while (true) {
-            delay(30_000)
-            value = System.currentTimeMillis()
+    // Reloj de "ahora": se pasa como State para que el tic recomponga sólo
+    // los textos que lo leen — la barra de progreso lo lee en draw, así que
+    // el tic ni siquiera recompone las filas, sólo las redibuja. En pestaña
+    // oculta el tic descansa.
+    val now = produceState(System.currentTimeMillis(), active) {
+        if (active) {
+            while (true) {
+                delay(30_000)
+                value = System.currentTimeMillis()
+            }
         }
     }
 
-    // El hint del buscador anuncia el ámbito activo: con una categoría o
-    // favoritos seleccionados el texto filtra sólo ese bucket.
+    BackHandler(enabled = active && filters.query.isNotBlank()) { viewModel.onQueryChange("") }
+
+    // El hint del buscador anuncia el ámbito activo: con una categoría,
+    // favoritos o idioma seleccionados el texto filtra sólo ese bucket.
     val scopeName = when {
         filters.favoritesOnly -> stringResource(R.string.catalog_favorites)
         filters.categoryId != null -> categories.firstOrNull {
             it.id == filters.categoryId
         }?.name
+        filters.language != null -> languageLabel(filters.language!!)
         else -> null
     }
     // El mismo refresco lo dispara el pull-to-refresh táctil o el botón de
@@ -175,6 +207,35 @@ fun LiveTvScreen(
                 onLanguageClick = { showLanguagePicker = true },
                 onAllCategoriesClick = { showCategoryPicker = true },
             )
+        } else if (scopeName != null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                FilterChip(
+                    selected = true,
+                    onClick = viewModel::clearScopeKeepingQuery,
+                    label = {
+                        Text(
+                            stringResource(R.string.catalog_search_scope_clear, scopeName),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    trailingIcon = {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                    shape = RoundedCornerShape(20.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Carmine,
+                        selectedLabelColor = Color.White,
+                        selectedTrailingIconColor = Color.White,
+                    ),
+                    modifier = Modifier.heightIn(min = 40.dp)
+                        .tvFocusAffordance(shape = RoundedCornerShape(20.dp), focusedScale = 1.04f),
+                )
+            }
         }
         if (showLanguagePicker) {
             LanguagePickerDialog(
@@ -201,9 +262,9 @@ fun LiveTvScreen(
             modifier = Modifier.weight(1f),
         ) {
             when {
-                content.loadState.refresh is LoadState.Loading && content.itemCount == 0 ->
+                content.loadState.refresh is LoadState.Loading && content.itemCount == 0 && programmeHits.isEmpty() ->
                     LoadingState()
-                content.itemCount == 0 -> LazyColumn(Modifier.fillMaxSize()) {
+                content.itemCount == 0 && programmeHits.isEmpty() -> LazyColumn(Modifier.fillMaxSize()) {
                     // Scrollable para que el pull-to-refresh funcione también aquí.
                     item {
                         EmptyState(
@@ -224,11 +285,30 @@ fun LiveTvScreen(
                     onReorder = viewModel::persistReorder,
                     onRenameChannel = { channel -> renameTarget = channel },
                     onRestoreName = viewModel::restoreChannelName,
-                    onHideChannel = viewModel::hideChannel,
+                    onHideChannel = { channel ->
+                        viewModel.hideChannel(channel)
+                        coroutineScope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            val result = snackbarHostState.showSnackbar(
+                                message = hiddenMessage,
+                                actionLabel = undoLabel,
+                                duration = SnackbarDuration.Short,
+                            )
+                            if (result == SnackbarResult.ActionPerformed) {
+                                viewModel.unhideChannel(channel.id)
+                            }
+                        }
+                    },
                     remoteTvName = remoteTvName,
                     onPlayOnTv = viewModel::playOnTv,
                 )
             }
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(16.dp),
+            )
             renameTarget?.let { target ->
                 RenameChannelDialog(
                     channel = target,
@@ -240,7 +320,9 @@ fun LiveTvScreen(
                 )
             }
             // Hint de onboarding táctil ("toca un canal"): en TV no aplica.
-            if (showQuickHint && !LocalIsTv.current && content.itemCount > 0) {
+            if (showQuickHint && !LocalIsTv.current && content.itemCount > 0 &&
+                snackbarHostState.currentSnackbarData == null
+            ) {
                 QuickHintBanner(
                     text = stringResource(R.string.catalog_quick_hint),
                     onClose = viewModel::markQuickHintSeen,
@@ -343,7 +425,7 @@ private fun ChannelList(
     content: LazyPagingItems<ChannelEntity>,
     guideByChannel: Map<Long, GuideRow>,
     programmeHits: List<LiveTvViewModel.ProgrammeHit>,
-    now: Long,
+    now: State<Long>,
     onClick: (Long) -> Unit,
     onToggleFavorite: (ChannelEntity) -> Unit,
     favOverride: (Long) -> Boolean?,
@@ -448,7 +530,7 @@ private fun ChannelList(
 private fun LiveChannelRow(
     channel: ChannelEntity,
     guide: GuideRow?,
-    now: Long,
+    now: State<Long>,
     reorderable: Boolean,
     dragging: Boolean,
     dragModifier: Modifier,
@@ -524,9 +606,15 @@ private fun LiveChannelRow(
                     tint = if (channel.isFavorite) Carmine else MutedText,
                 )
             }
-            // Con reorden por long-press el menú necesita ancla propia.
-            if (reorderable) {
-                IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(40.dp)) {
+            // Con reorden por long-press el menú necesita ancla propia; en TV
+            // se muestra siempre porque no hay pulsación larga con el mando.
+            if (reorderable || LocalIsTv.current) {
+                IconButton(
+                    onClick = { menuOpen = true },
+                    modifier = Modifier
+                        .size(40.dp)
+                        .tvFocusAffordance(shape = CircleShape, focusedScale = 1.15f),
+                ) {
                     Icon(
                         Icons.Filled.MoreVert,
                         contentDescription = stringResource(R.string.catalog_channel_actions),
@@ -577,20 +665,23 @@ private fun LiveChannelRow(
 @Composable
 private fun ProgrammeHitsSection(
     hits: List<LiveTvViewModel.ProgrammeHit>,
-    now: Long,
+    now: State<Long>,
     onHitClick: (LiveTvViewModel.ProgrammeHit) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+    ) {
         Text(
             text = stringResource(R.string.catalog_programmes_header),
             style = MaterialTheme.typography.labelLarge,
             color = Carmine,
         )
-        Spacer(Modifier.height(4.dp))
         hits.forEach { hit ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
+                    .tvFocusAffordance(shape = RoundedCornerShape(10.dp), focusedScale = 1.02f)
                     .clip(RoundedCornerShape(10.dp))
                     .background(Graphite)
                     .clickable(enabled = hit.channelId != null) { onHitClick(hit) }
@@ -607,7 +698,7 @@ private fun ProgrammeHitsSection(
                     )
                     Text(
                         text = buildString {
-                            append(programmeTimeLabel(hit, now))
+                            append(programmeTimeLabel(hit, now.value))
                             hit.channelName?.let { append(" · ").append(it) }
                             if (hit.channelCount > 1) {
                                 append(" · ").append(
@@ -618,7 +709,7 @@ private fun ProgrammeHitsSection(
                                 )
                             }
                         },
-                        color = if (hit.startUtc <= now) Carmine else MutedText,
+                        color = if (hit.startUtc <= now.value) Carmine else MutedText,
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -650,8 +741,7 @@ private fun programmeTimeLabel(hit: LiveTvViewModel.ProgrammeHit, now: Long): St
             R.string.catalog_programme_tomorrow,
             formatTime(hit.startUtc),
         )
-        else -> DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
-            .format(start)
+        else -> dateTimeFormat.format(start)
     }
 }
 
@@ -691,7 +781,7 @@ private fun RenameChannelDialog(
 }
 
 @Composable
-private fun NowNext(guide: GuideRow?, groupTitle: String?, now: Long) {
+private fun NowNext(guide: GuideRow?, groupTitle: String?, now: State<Long>) {
     val start = guide?.currentStartUtc
     val end = guide?.currentEndUtc
     val currentTitle = guide?.currentTitle
@@ -709,8 +799,11 @@ private fun NowNext(guide: GuideRow?, groupTitle: String?, now: Long) {
                 if (start != null && end != null && end > start) {
                     Spacer(Modifier.height(4.dp))
                     LinearProgressIndicator(
+                        // Lectura en la lambda de progreso = fase de draw:
+                        // el tic de 30 s redibuja sin recomponer la fila.
                         progress = {
-                            ((now - start).toFloat() / (end - start).toFloat()).coerceIn(0f, 1f)
+                            ((now.value - start).toFloat() / (end - start).toFloat())
+                                .coerceIn(0f, 1f)
                         },
                         color = Carmine,
                         trackColor = GraphiteLight,
@@ -758,8 +851,13 @@ private fun liveEmptyMessage(filters: LiveTvViewModel.Filters): String = stringR
     },
 )
 
-private fun formatTime(timestamp: Long): String =
-    DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(timestamp))
+// DateFormat no es thread-safe pero sí caro de construir: se cachea uno
+// por tipo porque todas las llamadas corren en el hilo de composición.
+private val timeFormat = DateFormat.getTimeInstance(DateFormat.SHORT)
+private val dateTimeFormat =
+    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+
+private fun formatTime(timestamp: Long): String = timeFormat.format(Date(timestamp))
 
 /**
  * Pista de primer uso: banner inferior auto-ocultable (también por la X y por

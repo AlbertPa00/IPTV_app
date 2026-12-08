@@ -2,6 +2,7 @@ package com.iptv.core.common.cast
 
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -73,6 +74,9 @@ interface CastController {
     /** Desengancha listeners; la sesión Cast sobrevive a la pantalla. */
     fun detach()
 
+    /** Registra el stream actual para transferirlo si el usuario conecta Cast en mitad de la reproducción. */
+    fun setCurrentMedia(item: MediaItem, spec: CastStreamSpec)
+
     /** Token de sesión media para la notificación del proxy (framework). */
     fun setMediaSessionToken(token: android.media.session.MediaSession.Token?)
 
@@ -89,6 +93,15 @@ interface CastController {
 
     /** Recarga el item en el receptor (zapping con sesión activa). */
     suspend fun loadOnRemote(item: MediaItem, spec: CastStreamSpec)
+
+    /**
+     * Aplica la selección de pistas sobre el receptor (diálogo de pistas
+     * durante el cast). RemoteCastPlayer ignora setTrackSelectionParameters
+     * (no-op en media3 1.9.x): esto resuelve los overrides/deshabilitados
+     * contra los MediaTrack publicados y activa vía RemoteMediaClient.
+     * No-op sin sesión; los tipos no mencionados conservan su selección.
+     */
+    fun setRemoteTrackSelection(parameters: TrackSelectionParameters)
 
     /** Termina la sesión y devuelve la reproducción al local. */
     fun endSession()

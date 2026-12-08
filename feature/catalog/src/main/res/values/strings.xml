@@ -103,6 +103,9 @@
     <string name="catalog_programme_tomorrow">Mañana · %1$s</string>
     <string name="catalog_programme_channels">en %1$d canales</string>
     <string name="catalog_channel_hide">Ocultar canal</string>
+    <string name="catalog_channel_hidden">Canal ocultado</string>
+    <string name="catalog_undo">Deshacer</string>
+    <string name="catalog_search_scope_clear">En %1$s · Buscar en todo</string>
     <string name="catalog_channel_play_on_tv">Ver en %1$s</string>
     <string name="catalog_channel_rename">Renombrar</string>
     <string name="catalog_channel_restore_name">Restaurar nombre original</string>

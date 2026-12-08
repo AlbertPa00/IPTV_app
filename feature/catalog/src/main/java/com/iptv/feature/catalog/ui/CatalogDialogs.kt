@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -35,9 +37,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.iptv.core.common.text.TextNormalizer
+import com.iptv.core.designsystem.tv.LocalIsTv
+import com.iptv.core.designsystem.tv.TvSearchField
+import com.iptv.core.designsystem.tv.tvFocusAffordance
 import com.iptv.core.storage.entity.CategoryEntity
 import com.iptv.feature.catalog.R
 
@@ -174,58 +181,86 @@ internal fun CategoryPickerDialog(
     onDismiss: () -> Unit,
 ) {
     var filter by remember { mutableStateOf("") }
-    val clean = filter.trim()
+    val clean = TextNormalizer.searchKey(filter)
     val shown = if (clean.isEmpty()) {
         categories
     } else {
-        categories.filter { it.name.contains(clean, ignoreCase = true) }
+        categories.filter { TextNormalizer.searchKey(it.name).contains(clean) }
     }
+    val keyboardController = LocalSoftwareKeyboardController.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.catalog_all_categories)) },
         text = {
             Column {
-                OutlinedTextField(
-                    value = filter,
-                    onValueChange = { filter = it },
-                    placeholder = { Text(stringResource(R.string.catalog_search_categories)) },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (filter.isNotEmpty()) {
-                            IconButton(onClick = { filter = "" }) {
-                                Icon(
-                                    Icons.Filled.Close,
-                                    contentDescription = stringResource(R.string.catalog_clear_search),
-                                    tint = MutedText,
-                                )
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                LazyColumn(Modifier.heightIn(max = 380.dp).padding(top = 8.dp)) {
-                    items(shown, key = { it.id }) { category ->
-                        ListItem(
-                            headlineContent = { Text(category.name, maxLines = 1) },
-                            trailingContent = {
-                                if (selected == category.id) {
-                                    Icon(Icons.Filled.Check, contentDescription = null, tint = Carmine)
+                if (LocalIsTv.current) {
+                    TvSearchField(
+                        value = filter,
+                        onValueChange = { filter = it },
+                        hint = stringResource(R.string.catalog_search_categories),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = filter,
+                        onValueChange = { filter = it },
+                        placeholder = { Text(stringResource(R.string.catalog_search_categories)) },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (filter.isNotEmpty()) {
+                                IconButton(onClick = { filter = "" }) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = stringResource(R.string.catalog_clear_search),
+                                        tint = MutedText,
+                                    )
                                 }
-                            },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            modifier = Modifier.clickable {
-                                onSelect(category.id)
-                                onDismiss()
-                            },
-                        )
+                            }
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (shown.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.catalog_empty_search),
+                        color = MutedText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 16.dp),
+                    )
+                } else {
+                    LazyColumn(Modifier.heightIn(max = 380.dp).padding(top = 8.dp)) {
+                        items(shown, key = { it.id }) { category ->
+                            ListItem(
+                                headlineContent = { Text(category.name, maxLines = 1) },
+                                trailingContent = {
+                                    if (selected == category.id) {
+                                        Icon(Icons.Filled.Check, contentDescription = null, tint = Carmine)
+                                    }
+                                },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                modifier = Modifier
+                                    .tvFocusAffordance(
+                                        shape = RoundedCornerShape(8.dp),
+                                        focusedScale = 1.02f,
+                                    )
+                                    .clickable {
+                                        onSelect(category.id)
+                                        onDismiss()
+                                    },
+                            )
+                        }
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.tvFocusAffordance(),
+            ) {
                 Text(stringResource(R.string.catalog_close))
             }
         },

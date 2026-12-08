@@ -52,19 +52,23 @@ class EpgRepository @Inject constructor(
      */
     private val syncMutex = Mutex()
 
-    // Si una sync acaba de terminar con éxito, una petición inmediata (p. ej.
-    // el auto-sync de arranque seguido del botón de la guía) reutiliza el
-    // resultado en lugar de volver a descargar el XMLTV completo.
+    // Si una sync acaba de terminar con éxito para esa misma fuente, una
+    // petición inmediata reutiliza el resultado en lugar de volver a
+    // descargar el XMLTV completo.
+    private var lastSyncSourceId = -1L
     private var lastSyncEndAt = 0L
     private var lastImportedCount = 0
 
     fun syncActive(): Flow<EpgSyncState> = flow {
         emit(EpgSyncState.Progress(0))
         syncMutex.withLock {
-            if (System.currentTimeMillis() - lastSyncEndAt < SYNC_DEDUPE_MILLIS) {
+            val source = sourceDao.observeActive().firstOrNull()
+            if (source != null &&
+                source.id == lastSyncSourceId &&
+                System.currentTimeMillis() - lastSyncEndAt < SYNC_DEDUPE_MILLIS
+            ) {
                 emit(EpgSyncState.Done(lastImportedCount))
             } else {
-                val source = sourceDao.observeActive().firstOrNull()
                 val url = source?.let { s ->
                     EpgUrlResolver.resolve(s) { encrypted -> crypto.decrypt(encrypted) }
                 }
@@ -121,6 +125,7 @@ class EpgRepository @Inject constructor(
                         emit(EpgSyncState.Failed(EpgSyncState.Reason.EMPTY))
                     } else {
                         programmeDao.purgeEndedBefore(System.currentTimeMillis() - RETENTION_MILLIS)
+                        lastSyncSourceId = source.id
                         lastImportedCount = count
                         lastSyncEndAt = System.currentTimeMillis()
                         // Persistida para el disparo por antigüedad del
@@ -178,10 +183,13 @@ internal object EpgCompression {
 }
 
 internal class EpgAssociation(channels: List<ChannelEntity>) {
-    private val tvgIds = channels.mapNotNull { it.tvgId?.lowercase() }.toHashSet()
-    private val normalizedNames = channels.map { it.nameNorm }.toHashSet()
+    private val tvgIds = channels.mapNotNull { it.tvgId?.lowercase(java.util.Locale.ROOT) }.toHashSet()
+    private val normalizedNames = channels.map {
+        it.providerNameNorm.ifBlank { it.nameNorm }
+    }.toHashSet()
 
     /** Exact tvg-id has priority; normalized display name is the provider fallback. */
     fun matches(programme: XmlTvProgramme): Boolean =
-        programme.channelKey.lowercase() in tvgIds || programme.channelNameNorm in normalizedNames
+        programme.channelKey.lowercase(java.util.Locale.ROOT) in tvgIds ||
+            programme.channelNameNorm in normalizedNames
 }
